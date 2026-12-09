@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.ViewModelProvider
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -17,5 +18,10 @@ class MainActivity : ComponentActivity() {
                 DiaryApp()
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ViewModelProvider(this)[DiaryViewModel::class.java].refreshDay()
     }
 }

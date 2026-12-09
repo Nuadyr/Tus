@@ -17,3 +17,21 @@ data class DiaryEntry(
     val response: String = "",
     val utcOffsetMinutes: Int? = null,
 )
+
+/** One day of the weekly report; [emotion] is null when there was no check-in that day. */
+data class WeekDay(
+    val date: String,
+    val emotion: String?,
+    val level: Int,
+)
+
+/** The last seven days up to today, oldest first, plus the summary the C# core worked out. */
+data class WeekReport(
+    val days: List<WeekDay>,
+    val checkedIn: Int,
+    val topEmotion: String?,
+    val topEmotionDays: Int,
+    val averageLevel: Double?,
+) {
+    val checkedInToday: Boolean get() = days.lastOrNull()?.emotion != null
+}

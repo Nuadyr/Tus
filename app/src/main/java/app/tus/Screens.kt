@@ -28,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -52,6 +51,8 @@ import kotlinx.coroutines.launch
 
 private const val NEW_ENTRY = 0L
 private const val MAX_SHARE_TEXT_CHARS = 200_000
+private const val WEEK_ITEM_KEY = "week"
+private const val EMPTY_ITEM_KEY = "empty"
 
 @Composable
 fun DiaryApp(vm: DiaryViewModel = viewModel()) {
@@ -60,6 +61,7 @@ fun DiaryApp(vm: DiaryViewModel = viewModel()) {
     val scope = rememberCoroutineScope()
     val notify: (String) -> Unit = { message -> scope.launch { snackbar.showSnackbar(message) } }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var checkInOpen by rememberSaveable { mutableStateOf(false) }
 
     val csvLauncher =
         rememberLauncherForActivityResult(
@@ -78,44 +80,64 @@ fun DiaryApp(vm: DiaryViewModel = viewModel()) {
         }
 
     val id = editingId
-    if (id == null) {
-        EntryListScreen(
-            entries = vm.entries,
-            snackbar = snackbar,
-            onNew = { editingId = NEW_ENTRY },
-            onOpen = { editingId = it.id },
-            onExportCsv = { csvLauncher.launch(context.getString(R.string.export_file_name)) },
-            onShareText = {
-                val text = NativeCore.exportText(utcOffsetMinutesAt())
-                when {
-                    text == null -> notify("Couldn't build the text export. Try again.")
-                    text.length > MAX_SHARE_TEXT_CHARS -> notify("Too long to share as text. Use Export as CSV.")
-                    else -> {
-                        val subject = context.getString(R.string.share_subject, context.getString(R.string.app_name))
-                        val send =
-                            Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, subject)
-                                putExtra(Intent.EXTRA_TEXT, text)
-                            }
-                        context.startActivity(Intent.createChooser(send, "Share diary"))
+    when {
+        id != null ->
+            EntryEditorScreen(
+                existing = vm.entries.firstOrNull { it.id == id },
+                snackbar = snackbar,
+                onSave = { entry ->
+                    if (vm.upsert(entry)) editingId = null else notify("Couldn't save this entry. Try again.")
+                },
+                onDelete = {
+                    if (!vm.delete(id)) notify("Couldn't delete this entry. Try again.")
+                    editingId = null
+                },
+                onClose = { editingId = null },
+            )
+        vm.needsCheckIn || checkInOpen ->
+            CheckInScreen(
+                existing = vm.week?.days?.lastOrNull(),
+                snackbar = snackbar,
+                onSave = { emotion, level ->
+                    val saved = vm.saveMood(emotion, level)
+                    if (saved) checkInOpen = false else notify("Couldn't save your check-in. Try again.")
+                },
+                onSkip = {
+                    vm.skipToday()
+                    checkInOpen = false
+                },
+            )
+        else ->
+            EntryListScreen(
+                entries = vm.entries,
+                week = vm.week,
+                snackbar = snackbar,
+                onNew = { editingId = NEW_ENTRY },
+                onOpen = { editingId = it.id },
+                onEditToday = { checkInOpen = true },
+                onExportCsv = { csvLauncher.launch(context.getString(R.string.export_file_name)) },
+                onShareText = {
+                    val text = NativeCore.exportText(utcOffsetMinutesAt())
+                    when {
+                        text == null -> notify("Couldn't build the text export. Try again.")
+                        text.length > MAX_SHARE_TEXT_CHARS -> notify("Too long to share as text. Use Export as CSV.")
+                        else -> {
+                            val subject =
+                                context.getString(
+                                    R.string.share_subject,
+                                    context.getString(R.string.app_name),
+                                )
+                            val send =
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                                    putExtra(Intent.EXTRA_TEXT, text)
+                                }
+                            context.startActivity(Intent.createChooser(send, "Share diary"))
+                        }
                     }
-                }
-            },
-        )
-    } else {
-        EntryEditorScreen(
-            existing = vm.entries.firstOrNull { it.id == id },
-            snackbar = snackbar,
-            onSave = { entry ->
-                if (vm.upsert(entry)) editingId = null else notify("Couldn't save this entry. Try again.")
-            },
-            onDelete = {
-                if (!vm.delete(id)) notify("Couldn't delete this entry. Try again.")
-                editingId = null
-            },
-            onClose = { editingId = null },
-        )
+                },
+            )
     }
 }
 
@@ -124,9 +146,11 @@ fun DiaryApp(vm: DiaryViewModel = viewModel()) {
 @Composable
 private fun EntryListScreen(
     entries: List<DiaryEntry>,
+    week: WeekReport?,
     snackbar: SnackbarHostState,
     onNew: () -> Unit,
     onOpen: (DiaryEntry) -> Unit,
+    onEditToday: () -> Unit,
     onExportCsv: () -> Unit,
     onShareText: () -> Unit,
 ) {
@@ -166,38 +190,45 @@ private fun EntryListScreen(
         snackbarHost = { TusSnackbarHost(snackbar) },
         floatingActionButton = { TusFab(R.drawable.tus_ic_plus, "New entry", onNew) },
     ) { inner ->
-        if (entries.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(inner).padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    "No entries yet",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = LocalTusColors.current.heading,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Tap the plus button to record a situation, the thoughts it triggered, " +
-                        "how you felt and what you did.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(inner),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (week != null) {
+                item(key = WEEK_ITEM_KEY) { WeekStrip(week, onEditToday) }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(inner),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            if (entries.isEmpty()) {
+                item(key = EMPTY_ITEM_KEY) { NoEntriesMessage() }
+            } else {
                 items(entries, key = { it.id }) { entry ->
                     EntryCard(entry, onClick = { onOpen(entry) })
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NoEntriesMessage() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "No entries yet",
+            style = MaterialTheme.typography.titleMedium,
+            color = LocalTusColors.current.heading,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Tap the plus button to record a situation, the thoughts it triggered, " +
+                "how you felt and what you did.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -256,12 +287,7 @@ private fun CardSection(
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                 )
-                LinearProgressIndicator(
-                    progress = { meterPct / MAX_PCT.toFloat() },
-                    modifier = Modifier.weight(1f),
-                    color = scheme.primary,
-                    trackColor = scheme.outline,
-                )
+                PctBar(meterPct, Modifier.weight(1f))
             }
         }
     }

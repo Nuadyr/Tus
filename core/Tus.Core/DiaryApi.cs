@@ -6,10 +6,12 @@ namespace Tus.Core;
 public sealed class DiaryApi
 {
     private DiaryService? service;
+    private MoodService? moods;
 
     public bool Open(string directory)
     {
         service = new DiaryService(new DiaryStore(directory));
+        moods = new MoodService(new MoodStore(directory));
         return true;
     }
 
@@ -30,6 +32,21 @@ public sealed class DiaryApi
     public string ExportText(int fallbackOffsetMinutes) =>
         DiaryExporter.ToPlainText(Service().Snapshot(), fallbackOffsetMinutes);
 
+    public bool SaveMoodJson(string moodJson)
+    {
+        var mood = JsonSerializer.Deserialize(moodJson, DiaryJson.Default.MoodEntry);
+        return mood is not null && Moods().Save(mood);
+    }
+
+    /// <summary>The seven days ending on <paramref name="today"/> (yyyy-MM-dd, the device's local date).</summary>
+    public string WeekReportJson(string today) =>
+        JsonSerializer.Serialize(
+            MoodReport.Build(Moods().Snapshot(), MoodRules.ParseDate(today)),
+            DiaryJson.Default.WeekReport);
+
     private DiaryService Service() =>
         service ?? throw new InvalidOperationException("Diary not opened.");
+
+    private MoodService Moods() =>
+        moods ?? throw new InvalidOperationException("Diary not opened.");
 }

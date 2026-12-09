@@ -9,6 +9,9 @@ namespace Tus.Core;
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(DiaryEntry))]
 [JsonSerializable(typeof(List<DiaryEntry>))]
+[JsonSerializable(typeof(MoodEntry))]
+[JsonSerializable(typeof(List<MoodEntry>))]
+[JsonSerializable(typeof(WeekReport))]
 public partial class DiaryJson : JsonSerializerContext
 {
 }

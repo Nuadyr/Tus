@@ -36,6 +36,14 @@ public static unsafe class JniExports
     public static nint ExportText(nint env, nint clazz, int fallbackOffsetMinutes) =>
         GuardString(env, () => Api.ExportText(fallbackOffsetMinutes));
 
+    [UnmanagedCallersOnly(EntryPoint = "Java_app_tus_NativeCore_nativeSaveMood", CallConvs = [typeof(CallConvCdecl)])]
+    public static byte SaveMood(nint env, nint clazz, nint moodJson) =>
+        Guard(() => Api.SaveMoodJson(Jni.ReadString(env, moodJson)));
+
+    [UnmanagedCallersOnly(EntryPoint = "Java_app_tus_NativeCore_nativeWeekReport", CallConvs = [typeof(CallConvCdecl)])]
+    public static nint GetWeekReport(nint env, nint clazz, nint today) =>
+        GuardString(env, () => Api.WeekReportJson(Jni.ReadString(env, today)));
+
     private static byte Guard(Func<bool> action)
     {
         try
