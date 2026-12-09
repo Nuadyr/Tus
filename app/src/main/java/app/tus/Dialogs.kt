@@ -122,7 +122,7 @@ private fun roundedHexagon(
             val before = pointToward(point, points[(i + HEX_SIDES - 1) % HEX_SIDES], corner)
             val after = pointToward(point, points[(i + 1) % HEX_SIDES], corner)
             if (i == 0) moveTo(before.x, before.y) else lineTo(before.x, before.y)
-            quadraticBezierTo(point.x, point.y, after.x, after.y)
+            quadraticTo(point.x, point.y, after.x, after.y)
         }
         close()
     }
