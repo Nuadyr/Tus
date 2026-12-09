@@ -1,0 +1,85 @@
+name: Apply changes.zip
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["changes.zip"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apply-changes-zip
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PUSH_TOKEN || github.token }}
+
+      # Deleting changes.zip is itself a push that touches changes.zip, so with PUSH_TOKEN this
+      # workflow runs a second time. That run finds no zip and stops here.
+      - name: Look for changes.zip
+        id: find
+        run: |
+          if [ -f changes.zip ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No changes.zip in the repository root, nothing to do."
+          fi
+
+      - name: Unpack changes.zip
+        if: steps.find.outputs.found == 'true'
+        run: |
+          rm -rf "$RUNNER_TEMP/unzipped"
+          unzip -q changes.zip -d "$RUNNER_TEMP/unzipped"
+          # Zips made from a folder often wrap everything in one directory (Tus/, Tus-main/, changes/).
+          # Strip that wrapper unless the directory is a real top-level folder of the repository.
+          count="$(find "$RUNNER_TEMP/unzipped" -mindepth 1 -maxdepth 1 | wc -l)"
+          only="$(find "$RUNNER_TEMP/unzipped" -mindepth 1 -maxdepth 1 -type d -printf '%f' | head -c 200)"
+          if [ "$count" -eq 1 ] && [ -n "$only" ] && [ ! -e "./$only" ]; then
+            echo "SRC=$RUNNER_TEMP/unzipped/$only" >> "$GITHUB_ENV"
+            echo "Stripping wrapper folder: $only"
+          else
+            echo "SRC=$RUNNER_TEMP/unzipped" >> "$GITHUB_ENV"
+          fi
+
+      - name: Copy changes into the repository
+        if: steps.find.outputs.found == 'true'
+        run: |
+          : "${SRC:?SRC is not set, refusing to copy}"
+          test -d "$SRC"
+          # rsync adds and overwrites files only. It never deletes anything already in the repository.
+          args=(-a --exclude='.git/' --exclude='/changes.zip')
+          # The default GITHUB_TOKEN cannot push workflow files, so skip them unless PUSH_TOKEN is set.
+          if [ -z "$PUSH_TOKEN" ]; then
+            args+=(--exclude='.github/workflows/')
+          fi
+          rsync "${args[@]}" "$SRC"/ ./
+          chmod +x gradlew core/build-native.sh 2>/dev/null || true
+
+      - name: Delete changes.zip
+        if: steps.find.outputs.found == 'true'
+        run: |
+          git rm -q --cached changes.zip || true
+          rm -f changes.zip
+
+      - name: Commit and push
+        if: steps.find.outputs.found == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to commit"
+          else
+            git commit -m "Apply changes.zip"
+            git push
+          fi
