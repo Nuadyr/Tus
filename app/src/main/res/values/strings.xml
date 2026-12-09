@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Tus</string>
+    <string name="share_subject">%1$s thought diary</string>
+    <string name="export_file_name">tus-thought-diary.csv</string>
+</resources>

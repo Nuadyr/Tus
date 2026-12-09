@@ -1,0 +1,29 @@
+<Project>
+  <!-- Points NativeAOT at the Android NDK clang so a linux-bionic-* publish yields an Android .so.
+       Linux build host only (GitHub ubuntu runners). Technique follows josephmoresena/NativeAOT-AndroidHelloJniLib. -->
+  <PropertyGroup>
+    <NdkHostTag>linux-x86_64</NdkHostTag>
+    <NdkLlvmBin>$(ANDROID_NDK_ROOT)/toolchains/llvm/prebuilt/$(NdkHostTag)/bin</NdkLlvmBin>
+    <AndroidApiLevel>26</AndroidApiLevel>
+    <!-- Android 15+ devices may use 16 KB pages; the ELF segments must be aligned to match. -->
+    <ElfMaxPageSizeBytes>16384</ElfMaxPageSizeBytes>
+    <SysRoot Condition="'$(SysRoot)' == ''">$(ANDROID_NDK_ROOT)/toolchains/llvm/prebuilt/$(NdkHostTag)/sysroot</SysRoot>
+    <CppCompilerAndLinker>$(NdkLlvmBin)/clang</CppCompilerAndLinker>
+    <ObjCopyName>$(NdkLlvmBin)/llvm-objcopy</ObjCopyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- JNI libraries must not request an executable stack. -->
+    <LinkerArg Include="-z noexecstack" />
+    <LinkerArg Include="-z max-page-size=$(ElfMaxPageSizeBytes)" />
+    <LinkerArg Condition="$(RuntimeIdentifier.EndsWith('-arm64'))" Include="--target=aarch64-linux-android$(AndroidApiLevel)" />
+    <LinkerArg Condition="$(RuntimeIdentifier.EndsWith('-x64'))" Include="--target=x86_64-linux-android$(AndroidApiLevel)" />
+  </ItemGroup>
+
+  <!-- NDK r26+ rejects the _init/_fini entries in ILC's version script. -->
+  <Target Name="RemoveInitFiniExports" AfterTargets="IlcCompile" BeforeTargets="LinkNative">
+    <WriteLinesToFile File="$(ExportsFile)"
+                      Lines="$([System.IO.File]::ReadAllText($(ExportsFile)).Replace('global: _init; _fini;','global: '))"
+                      Overwrite="true" />
+  </Target>
+</Project>

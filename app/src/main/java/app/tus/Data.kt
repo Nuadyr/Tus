@@ -1,0 +1,19 @@
+package app.tus
+
+/** Percentage scale used by the belief and intensity sliders (the stored data lives in the C# core). */
+const val DEFAULT_PCT = 50
+const val MAX_PCT = 100
+const val PCT_STEP = 5
+
+/** One diary row as the UI sees it; the C# core owns validation, storage and export. */
+data class DiaryEntry(
+    val id: Long,
+    val createdAt: Long,
+    val situation: String = "",
+    val thoughts: String = "",
+    val beliefPct: Int = DEFAULT_PCT,
+    val feelings: String = "",
+    val intensityPct: Int = DEFAULT_PCT,
+    val response: String = "",
+    val utcOffsetMinutes: Int? = null,
+)

@@ -1,0 +1,411 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package app.tus
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
+
+private const val NEW_ENTRY = 0L
+private const val MAX_SHARE_TEXT_CHARS = 200_000
+
+@Composable
+fun DiaryApp(vm: DiaryViewModel = viewModel()) {
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val notify: (String) -> Unit = { message -> scope.launch { snackbar.showSnackbar(message) } }
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val csvLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("text/csv"),
+        ) { uri: Uri? ->
+            if (uri != null) {
+                val ok =
+                    runCatching {
+                        val csvText = NativeCore.exportCsv(utcOffsetMinutesAt()) ?: error("Core produced no CSV")
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                            out.write(csvText.toByteArray(Charsets.UTF_8))
+                        } ?: error("Could not open file")
+                    }.isSuccess
+                notify(if (ok) "Diary exported" else "Couldn't export the diary. Try again.")
+            }
+        }
+
+    val id = editingId
+    if (id == null) {
+        EntryListScreen(
+            entries = vm.entries,
+            snackbar = snackbar,
+            onNew = { editingId = NEW_ENTRY },
+            onOpen = { editingId = it.id },
+            onExportCsv = { csvLauncher.launch(context.getString(R.string.export_file_name)) },
+            onShareText = {
+                val text = NativeCore.exportText(utcOffsetMinutesAt())
+                when {
+                    text == null -> notify("Couldn't build the text export. Try again.")
+                    text.length > MAX_SHARE_TEXT_CHARS -> notify("Too long to share as text. Use Export as CSV.")
+                    else -> {
+                        val subject = context.getString(R.string.share_subject, context.getString(R.string.app_name))
+                        val send =
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                                putExtra(Intent.EXTRA_TEXT, text)
+                            }
+                        context.startActivity(Intent.createChooser(send, "Share diary"))
+                    }
+                }
+            },
+        )
+    } else {
+        EntryEditorScreen(
+            existing = vm.entries.firstOrNull { it.id == id },
+            snackbar = snackbar,
+            onSave = { entry ->
+                if (vm.upsert(entry)) editingId = null else notify("Couldn't save this entry. Try again.")
+            },
+            onDelete = {
+                if (!vm.delete(id)) notify("Couldn't delete this entry. Try again.")
+                editingId = null
+            },
+            onClose = { editingId = null },
+        )
+    }
+}
+
+// ---------------------------------------------------------------- list
+
+@Composable
+private fun EntryListScreen(
+    entries: List<DiaryEntry>,
+    snackbar: SnackbarHostState,
+    onNew: () -> Unit,
+    onOpen: (DiaryEntry) -> Unit,
+    onExportCsv: () -> Unit,
+    onShareText: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TusTopBar(
+                title = stringResource(R.string.app_name),
+                actions = {
+                    Box {
+                        TusBarIconButton(R.drawable.tus_ic_more, "More options") { menuOpen = true }
+                        TusMenu(expanded = menuOpen, onDismiss = { menuOpen = false }) {
+                            TusMenuItem(
+                                text = "Export as CSV",
+                                icon = R.drawable.tus_ic_download,
+                                enabled = entries.isNotEmpty(),
+                                onClick = {
+                                    menuOpen = false
+                                    onExportCsv()
+                                },
+                            )
+                            TusMenuItem(
+                                text = "Share as text",
+                                icon = R.drawable.tus_ic_share,
+                                enabled = entries.isNotEmpty(),
+                                onClick = {
+                                    menuOpen = false
+                                    onShareText()
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        },
+        snackbarHost = { TusSnackbarHost(snackbar) },
+        floatingActionButton = { TusFab(R.drawable.tus_ic_plus, "New entry", onNew) },
+    ) { inner ->
+        if (entries.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(inner).padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    "No entries yet",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LocalTusColors.current.heading,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Tap the plus button to record a situation, the thoughts it triggered, " +
+                        "how you felt and what you did.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(inner),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(entries, key = { it.id }) { entry ->
+                    EntryCard(entry, onClick = { onOpen(entry) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryCard(
+    entry: DiaryEntry,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val shape = MaterialTheme.shapes.medium
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().tusFocusRing(source, shape, scheme.primary),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = scheme.surface, contentColor = scheme.onSurface),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        interactionSource = source,
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                formatDate(entry.createdAt),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+            )
+            CardSection("Situation / trigger", entry.situation)
+            CardSection("Automatic thought(s)", entry.thoughts, "Belief", entry.beliefPct)
+            CardSection("Feelings", entry.feelings, "Intensity", entry.intensityPct)
+            CardSection("Response", entry.response)
+        }
+    }
+}
+
+@Composable
+private fun CardSection(
+    title: String,
+    body: String,
+    meterLabel: String? = null,
+    meterPct: Int = 0,
+) {
+    if (body.isBlank()) return
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = LocalTusColors.current.heading)
+        Text(
+            body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurface,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (meterLabel != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "$meterLabel $meterPct%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                LinearProgressIndicator(
+                    progress = { meterPct / MAX_PCT.toFloat() },
+                    modifier = Modifier.weight(1f),
+                    color = scheme.primary,
+                    trackColor = scheme.outline,
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- editor
+
+@Composable
+private fun EntryEditorScreen(
+    existing: DiaryEntry?,
+    snackbar: SnackbarHostState,
+    onSave: (DiaryEntry) -> Unit,
+    onDelete: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val key = existing?.id ?: NEW_ENTRY
+    var situation by rememberSaveable(key) { mutableStateOf(existing?.situation ?: "") }
+    var thoughts by rememberSaveable(key) { mutableStateOf(existing?.thoughts ?: "") }
+    var belief by rememberSaveable(key) { mutableStateOf(existing?.beliefPct ?: DEFAULT_PCT) }
+    var feelings by rememberSaveable(key) { mutableStateOf(existing?.feelings ?: "") }
+    var intensity by rememberSaveable(key) { mutableStateOf(existing?.intensityPct ?: DEFAULT_PCT) }
+    var response by rememberSaveable(key) { mutableStateOf(existing?.response ?: "") }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+
+    val dirty =
+        situation != (existing?.situation ?: "") ||
+            thoughts != (existing?.thoughts ?: "") ||
+            belief != (existing?.beliefPct ?: DEFAULT_PCT) ||
+            feelings != (existing?.feelings ?: "") ||
+            intensity != (existing?.intensityPct ?: DEFAULT_PCT) ||
+            response != (existing?.response ?: "")
+    val canSave = listOf(situation, thoughts, feelings, response).any { it.isNotBlank() }
+
+    fun attemptClose() {
+        if (dirty) confirmDiscard = true else onClose()
+    }
+
+    BackHandler { attemptClose() }
+
+    Scaffold(
+        topBar = {
+            TusTopBar(
+                title = if (existing == null) "New entry" else "Edit entry",
+                navigation = { TusBarIconButton(R.drawable.tus_ic_arrow_left, "Back") { attemptClose() } },
+                actions = {
+                    if (existing != null) {
+                        TusBarIconButton(R.drawable.tus_ic_delete, "Delete entry") { confirmDelete = true }
+                    }
+                    TusBarTextButton(
+                        text = "Save",
+                        enabled = canSave,
+                        onClick = {
+                            val now = System.currentTimeMillis()
+                            onSave(
+                                DiaryEntry(
+                                    id = existing?.id ?: now,
+                                    createdAt = existing?.createdAt ?: now,
+                                    situation = situation.trim(),
+                                    thoughts = thoughts.trim(),
+                                    beliefPct = belief,
+                                    feelings = feelings.trim(),
+                                    intensityPct = intensity,
+                                    response = response.trim(),
+                                    utcOffsetMinutes = existing?.utcOffsetMinutes ?: utcOffsetMinutesAt(now),
+                                ),
+                            )
+                        },
+                    )
+                },
+            )
+        },
+        snackbarHost = { TusSnackbarHost(snackbar) },
+    ) { inner ->
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+                    .consumeWindowInsets(inner)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (existing != null) {
+                Text(
+                    formatDate(existing.createdAt),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            TusTextField(
+                label = "Situation / trigger",
+                hint = "What happened? Where were you? Who were you with?",
+                value = situation,
+                onChange = { situation = it },
+            )
+
+            TusTextField(
+                label = "Automatic thought(s)",
+                hint = "What thoughts about the situation popped into your head?",
+                value = thoughts,
+                onChange = { thoughts = it },
+            )
+            TusSlider("How much do you believe the thoughts?", belief) { belief = it }
+
+            TusTextField(
+                label = "Feelings",
+                hint = "Describe your feelings (e.g. sad, low, frustrated, worried)",
+                value = feelings,
+                onChange = { feelings = it },
+            )
+            TusSlider("Feeling intensity", intensity) { intensity = it }
+
+            TusTextField(
+                label = "Response",
+                hint =
+                    "What did you find yourself doing in response " +
+                        "(e.g. further self-criticism, ruminating, being snappy, withdrawing)?",
+                value = response,
+                onChange = { response = it },
+            )
+        }
+    }
+
+    if (confirmDelete) {
+        DeleteEntryDialog(
+            onDelete = {
+                confirmDelete = false
+                onDelete()
+            },
+            onCancel = { confirmDelete = false },
+        )
+    }
+
+    if (confirmDiscard) {
+        DiscardChangesDialog(
+            onDiscard = {
+                confirmDiscard = false
+                onClose()
+            },
+            onKeepEditing = { confirmDiscard = false },
+        )
+    }
+}

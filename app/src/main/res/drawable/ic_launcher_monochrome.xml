@@ -1,0 +1,16 @@
+<!-- Themed-icon layer: strokes only. The filled hexagon centre is dropped so it does not read as a solid block. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M78,54 A24,24 0 1,1 30,54 A24,24 0 1,1 78,54 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2" />
+    <path
+        android:pathData="M54,40 L66.12,47 L66.12,61 L54,68 L41.88,61 L41.88,47 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round" />
+</vector>

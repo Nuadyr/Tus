@@ -1,0 +1,16 @@
+# Layered on top of detekt's defaults (buildUponDefaultConfig = true).
+# Compose functions are PascalCase, long by nature, branchy by nature and take many parameters (slots, modifiers).
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+style:
+  MagicNumber:
+    active: true
+    ignoreAnnotated: []
+complexity:
+  LongParameterList:
+    ignoreAnnotated: ['Composable']
+  LongMethod:
+    ignoreAnnotated: ['Composable']
+  CyclomaticComplexMethod:
+    ignoreAnnotated: ['Composable']

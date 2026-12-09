@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+local.properties
+.idea/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.jks
+*.keystore
+dist/
+
+
+# C# core
+core/**/bin/
+core/**/obj/
+app/src/main/jniLibs/

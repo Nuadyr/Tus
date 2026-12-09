@@ -1,0 +1,4 @@
+<resources>
+    <!-- Light window background = neutral-100. Compose paints everything else from the theme roles. -->
+    <color name="tus_window_background">#F5F6F7</color>
+</resources>

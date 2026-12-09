@@ -1,0 +1,4 @@
+<resources>
+    <!-- Dark window background = neutral-950. -->
+    <color name="tus_window_background">#111213</color>
+</resources>

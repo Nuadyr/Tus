@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Tus.Native</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- System.loadLibrary("tuscore") -> libtuscore.so -->
+    <AssemblyName>libtuscore</AssemblyName>
+  </PropertyGroup>
+
+  <!-- Android shared-library build: dotnet publish -r linux-bionic-arm64 -p:NativeAot=true (see ../build-native.sh).
+       Left off by default so a plain `dotnet build` needs no NativeAOT packs or NDK. -->
+  <PropertyGroup Condition="'$(NativeAot)' == 'true'">
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <SelfContained>true</SelfContained>
+    <PublishAotUsingRuntimePack>true</PublishAotUsingRuntimePack>
+    <DisableUnsupportedError>true</DisableUnsupportedError>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <IlcGenerateStackTraceData>false</IlcGenerateStackTraceData>
+    <StripSymbols>true</StripSymbols>
+  </PropertyGroup>
+  <Import Project="BionicNativeAot.targets" Condition="'$(NativeAot)' == 'true'" />
+
+  <ItemGroup>
+    <ProjectReference Include="../Tus.Core/Tus.Core.csproj" />
+    <InternalsVisibleTo Include="Tus.SelfTest" />
+  </ItemGroup>
+</Project>
