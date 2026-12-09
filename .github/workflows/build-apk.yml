@@ -49,7 +49,21 @@ jobs:
           ./gradlew ktlintCheck detekt --stacktrace
 
       - name: Build C# core (self-test, then NativeAOT for Android)
-        run: bash core/build-native.sh
+        run: |
+          dotnet run --project core/Tus.SelfTest -c Release
+          dotnet publish core/Tus.Native/Tus.Native.csproj -c Release -r linux-bionic-arm64 -p:NativeAot=true
+          echo "Native output files:"
+          find core/Tus.Native/bin core/Tus.Native/obj \( -name '*.so' -o -name 'libtuscore*' \) | sort
+          so=$(find core/Tus.Native/bin -name 'libtuscore.so' | head -n 1)
+          if [ -z "$so" ]; then so=$(find core/Tus.Native/bin core/Tus.Native/obj -name '*.so' | head -n 1); fi
+          if [ -z "$so" ]; then
+            echo "No .so was produced. Contents of bin/Release:"
+            ls -R core/Tus.Native/bin/Release | head -100
+            exit 1
+          fi
+          file "$so"
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp "$so" app/src/main/jniLibs/arm64-v8a/libtuscore.so
 
       - name: Build release APK
         run: |
