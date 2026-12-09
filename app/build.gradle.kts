@@ -27,7 +27,7 @@ android {
     defaultConfig {
         // Kept as the original id on purpose: Tus then installs over an existing CBT Diary and keeps its entries.
         // Change it to e.g. "app.tus" for a brand-new app identity (it will install alongside the old one).
-        applicationId = "app.cbtdiary"
+        applicationId = "app.tus" 
         minSdk = 26
         targetSdk = 35
         // CI run number keeps versionCode increasing so new builds install over old ones.
