@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -38,6 +41,9 @@ private val WheelMaxWidth = 360.dp
 private val OptionMinHeight = 56.dp
 private val ChosenRule = 2.dp
 private val Rule = 1.dp
+
+/** Title plus two lines of definition, kept free so the centred layout stays put as the feeling changes. */
+private val DefinitionMinHeight = 68.dp
 
 private val Strengths = listOf(LEVEL_MILD, LEVEL_MODERATE, LEVEL_INTENSE)
 
@@ -65,52 +71,83 @@ fun CheckInScreen(
         topBar = { TusTopBar(title = "Daily check-in") },
         snackbarHost = { TusSnackbarHost(snackbar) },
     ) { inner ->
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(inner)
-                    .verticalScroll(rememberScrollState())
-                    .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            Text(
-                "How are you feeling most today?",
-                style = MaterialTheme.typography.titleMedium,
-                color = LocalTusColors.current.heading,
-            )
-            EmotionWheel(
-                selected = emotion,
-                level = level,
-                onPick = { picked, strength ->
-                    if (picked.id != emotionId || strength != level) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        // The content is centred in the space under the top bar and scrolls only when it is taller than that.
+        BoxWithConstraints(Modifier.fillMaxSize().padding(inner)) {
+            val viewportHeight = maxHeight
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = viewportHeight)
+                        .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
+            ) {
+                Text(
+                    "How are you feeling most today?",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LocalTusColors.current.heading,
+                )
+                EmotionWheel(
+                    selected = emotion,
+                    level = level,
+                    onPick = { picked, strength ->
+                        if (picked.id != emotionId || strength != level) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        emotionId = picked.id
+                        level = strength
+                    },
+                    modifier = Modifier.widthIn(max = WheelMaxWidth).fillMaxWidth().align(Alignment.CenterHorizontally),
+                )
+                Text(
+                    "Tap the orbit. Outer ring is mild, centre is intense.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+                StrengthPicker(emotion, level) { level = it }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TusButton(
+                        text = "Save",
+                        onClick = { emotion?.let { onSave(it, level) } },
+                        enabled = emotion != null,
+                    )
+                    TusButton(
+                        text = if (changing) "Cancel" else "Skip for today",
+                        onClick = onSkip,
+                        style = TusButtonStyle.Outlined,
+                    )
+                }
+                // Always present, so the layout does not jump when the first emotion is picked.
+                Box(Modifier.fillMaxWidth().heightIn(min = DefinitionMinHeight)) {
+                    if (emotion != null) {
+                        FeelingDefinition(title = emotion.feeling(level), definition = emotion.definition(level))
                     }
-                    emotionId = picked.id
-                    level = strength
-                },
-                modifier = Modifier.widthIn(max = WheelMaxWidth).fillMaxWidth().align(Alignment.CenterHorizontally),
-            )
-            Text(
-                "Tap the orbit. Outer ring is mild, centre is intense.",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
-            StrengthPicker(emotion, level) { level = it }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TusButton(
-                    text = "Save",
-                    onClick = { emotion?.let { onSave(it, level) } },
-                    enabled = emotion != null,
-                )
-                TusButton(
-                    text = if (changing) "Cancel" else "Skip for today",
-                    onClick = onSkip,
-                    style = TusButtonStyle.Outlined,
-                )
+                }
             }
         }
+    }
+}
+
+/** The chosen feeling as a heading, with a one-sentence definition under it. Follows the wheel as it changes. */
+@Composable
+private fun FeelingDefinition(
+    title: String,
+    definition: String,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = LocalTusColors.current.heading,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            definition,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
