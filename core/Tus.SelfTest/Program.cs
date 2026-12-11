@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Text.Json;
+using System.Xml.Linq;
 using Tus.Core;
 using Tus.Native;
 using Tus.SelfTest;
@@ -131,9 +133,9 @@ MoodEntry Mood(string date, string emotion, int level = 2) =>
     };
     var csv = DiaryExporter.ToCsv(entries, UkSummerOffsetMinutes);
     var expected =
-        "\uFEFF\"Date\",\"Situation / Trigger\",\"Automatic thought(s)\",\"Belief in thoughts (%)\",\"Feelings\",\"Feeling intensity (%)\",\"Response\"\r\n" +
-        "\"2026-01-01 13:00\",\"early\",\"t1\",\"80\",\"f1\",\"20\",\"r1\"\r\n" +
-        "\"2026-01-01 13:00\",\"late, \"\"quoted\"\"\nline\",\"t2\",\"50\",\"f2\",\"50\",\"\"\r\n";
+        "\uFEFF\"Date\",\"Situation / Trigger\",\"Automatic thought(s)\",\"Belief in thoughts (%)\",\"Feelings\",\"Feeling intensity (%)\",\"Response\",\"Created (UTC)\"\r\n" +
+        "\"2026-01-01 13:00\",\"early\",\"t1\",\"80\",\"f1\",\"20\",\"r1\",\"2026-01-01T12:00:00.000Z\"\r\n" +
+        "\"2026-01-01 13:00\",\"late, \"\"quoted\"\"\nline\",\"t2\",\"50\",\"f2\",\"50\",\"\",\"2026-01-01T13:00:00.000Z\"\r\n";
     // entry 1 has no offset -> fallback +60 -> 13:00; entry 2 is 1h later but offset 0 -> 13:00
     Check("csv exact", csv == expected);
     var text = DiaryExporter.ToPlainText(entries, 0);
@@ -142,6 +144,150 @@ MoodEntry Mood(string date, string emotion, int level = 2) =>
         && text.Contains("\n----------------------------------------\n\n", StringComparison.Ordinal)
         && text.Contains("Response:\n-\n", StringComparison.Ordinal)
         && text.Contains("(belief 80%)", StringComparison.Ordinal));
+}
+
+
+// --- Word export
+{
+    var entries = new[]
+    {
+        new DiaryEntry { Id = 2, CreatedAt = Jan1 + OneHourMs, Situation = "a & b <c>\nsecond line\ttabbed", Thoughts = "bell\u0007 gone 😟", UtcOffsetMinutes = 0 },
+        new DiaryEntry { Id = 1, CreatedAt = Jan1, Situation = "early", BeliefPct = 80, UtcOffsetMinutes = 0 },
+    };
+    var bytes = DiaryDocx.Build(entries, 0, new DateTimeOffset(2026, 12, 10, 8, 30, 0, TimeSpan.Zero));
+    using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+    var names = zip.Entries.Select(e => e.FullName).ToList();
+    Check("docx has the required parts",
+        names.SequenceEqual(["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/_rels/document.xml.rels", "word/styles.xml", "docProps/core.xml"]));
+    XDocument Part(string name)
+    {
+        using var s = zip.GetEntry(name)!.Open();
+        return XDocument.Load(s);
+    }
+
+    foreach (var name in names)
+    {
+        Part(name);
+    }
+
+    Check("docx parts are well-formed XML", true);
+    XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    var doc = Part("word/document.xml");
+    var body = doc.Root!.Element(w + "body")!;
+    Check("docx body is one table, a closing paragraph and the page setup",
+        body.Elements().Select(e => e.Name.LocalName).SequenceEqual(["tbl", "p", "sectPr"]));
+    var rows = body.Element(w + "tbl")!.Elements(w + "tr").ToList();
+    string CellText(XElement row, int i) =>
+        string.Concat(row.Elements(w + "tc").ElementAt(i).Descendants().Where(d => d.Name == w + "t" || d.Name == w + "br" || d.Name == w + "tab")
+            .Select(d => d.Name == w + "br" ? "\n" : d.Name == w + "tab" ? "\t" : d.Value));
+    Check("docx has a header row plus one row per entry", rows.Count == 3);
+    Check("docx header row repeats and is bold",
+        rows[0].Descendants(w + "tblHeader").Any() && rows[0].Descendants(w + "b").Count() == 7);
+    Check("docx header text", CellText(rows[0], 0) == "Date" && CellText(rows[0], 6) == "Response" && rows[0].Elements(w + "tc").Count() == 7);
+    Check("docx rows oldest first", CellText(rows[1], 1) == "early" && CellText(rows[1], 3) == "80" && CellText(rows[2], 0) == "2026-01-01 13:00");
+    Check("docx escapes, keeps breaks and tabs", CellText(rows[2], 1) == "a & b <c>\nsecond line\ttabbed");
+    Check("docx drops control characters, keeps emoji", CellText(rows[2], 2) == "bell gone 😟");
+    Check("docx grid matches the cells", body.Element(w + "tbl")!.Element(w + "tblGrid")!.Elements(w + "gridCol").Count() == 7);
+    Check("docx is the same every time for the same input",
+        bytes.SequenceEqual(DiaryDocx.Build(entries, 0, new DateTimeOffset(2026, 12, 10, 8, 30, 0, TimeSpan.Zero))));
+    File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "tus-selftest-sample.docx"), bytes);
+}
+
+// --- backup, import and merge
+{
+    var src = NewDir();
+    var api = new DiaryApi();
+    api.Open(src);
+    api.UpsertJson(JsonSerializer.Serialize(
+        new DiaryEntry { Id = 11, CreatedAt = Jan1 + 5_123, Situation = "a \"q\", b\nline", Thoughts = "t", BeliefPct = 70, Feelings = "f", IntensityPct = 30, Response = "r", UtcOffsetMinutes = 60 },
+        DiaryJson.Default.DiaryEntry));
+    api.UpsertJson(JsonSerializer.Serialize(
+        new DiaryEntry { Id = 12, CreatedAt = Jan1 + OneHourMs, Situation = "second", UtcOffsetMinutes = -300 },
+        DiaryJson.Default.DiaryEntry));
+    api.SaveMoodJson("""{"date":"2026-12-08","emotion":"joy","level":3,"savedAt":1}""");
+    api.SaveMoodJson("""{"date":"2026-12-09","emotion":"fear","level":1,"savedAt":2}""");
+    var backup = api.ExportBackupJson();
+    var csv = api.ExportCsv(0);
+    Check("backup names its format", backup.Contains("\"format\":\"tus-backup\"", StringComparison.Ordinal));
+
+    ImportSummary Summary(string json) => JsonSerializer.Deserialize(json, DiaryJson.Default.ImportSummary)!;
+
+    // backup into an empty diary restores everything exactly
+    var dst = NewDir();
+    var fresh = new DiaryApi();
+    fresh.Open(dst);
+    var r = Summary(fresh.ImportText(backup, 0));
+    Check("backup import adds entries and check-ins",
+        r is { Result: ImportSummary.Ok, EntriesAdded: 2, EntriesSkipped: 0, CheckInsAdded: 2, CheckInsSkipped: 0, Unreadable: 0 });
+    var restored = JsonSerializer.Deserialize(fresh.ListJson(), DiaryJson.Default.ListDiaryEntry)!;
+    var original = JsonSerializer.Deserialize(api.ListJson(), DiaryJson.Default.ListDiaryEntry)!;
+    Check("backup import is lossless", restored.SequenceEqual(original));
+    Check("backup import keeps check-ins", fresh.WeekReportJson("2026-12-09").Contains("\"checkedIn\":2", StringComparison.Ordinal));
+
+    // importing the same file again changes nothing
+    var again = Summary(fresh.ImportText(backup, 0));
+    Check("second import adds nothing", again is { Result: ImportSummary.Ok, EntriesAdded: 0, EntriesSkipped: 2, CheckInsAdded: 0, CheckInsSkipped: 2 });
+
+    // a CSV made by this app comes back exactly, even from a different time zone
+    var viaCsv = NewDir();
+    var csvApi = new DiaryApi();
+    csvApi.Open(viaCsv);
+    var c = Summary(csvApi.ImportText(csv, 480));
+    Check("csv import adds the entries", c is { Result: ImportSummary.Ok, EntriesAdded: 2, CheckInsAdded: 0, Unreadable: 0 });
+    var fromCsv = JsonSerializer.Deserialize(csvApi.ListJson(), DiaryJson.Default.ListDiaryEntry)!;
+    Check("csv import keeps exact time, offset, ratings and text",
+        fromCsv.Select(e => (e.CreatedAt, e.UtcOffsetMinutes, e.BeliefPct, e.IntensityPct, e.Situation, e.Response))
+            .SequenceEqual(original.Select(e => (e.CreatedAt, e.UtcOffsetMinutes, e.BeliefPct, e.IntensityPct, e.Situation, e.Response))));
+    Check("csv import into the original diary finds only duplicates", Summary(api.ImportText(csv, 0)) is { EntriesAdded: 0, EntriesSkipped: 2 });
+
+    // a CSV in the original 7-column layout, as Excel in a semicolon locale might save it
+    var legacy = NewDir();
+    var legacyApi = new DiaryApi();
+    legacyApi.Open(legacy);
+    const string Old = "﻿Date;Situation / Trigger;Automatic thought(s);Belief in thoughts (%);Feelings;Feeling intensity (%);Response\r\n" +
+        "2026-01-01 13:00;\"met; a friend\";\"line1\r\nline2\";80%;ok;20;fine\r\n" +
+        "not a date;x;x;1;x;1;x\r\n\r\n" +
+        "2026-01-02 09:30;next;;250;;abc;\r\n";
+    var o = Summary(legacyApi.ImportText(Old, 60));
+    Check("original-layout csv: reads rows, counts the bad one", o is { Result: ImportSummary.Ok, EntriesAdded: 2, Unreadable: 1 });
+    var olds = JsonSerializer.Deserialize(legacyApi.ListJson(), DiaryJson.Default.ListDiaryEntry)!;
+    var first = olds.Single(e => e.Situation == "met; a friend");
+    Check("original-layout csv: local time uses the device offset", first is { CreatedAt: Jan1, UtcOffsetMinutes: 60, BeliefPct: 80, IntensityPct: 20 } && first.Thoughts == "line1\nline2");
+    var second = olds.Single(e => e.Situation == "next");
+    Check("original-layout csv: out-of-range and bad ratings are fixed", second is { BeliefPct: 100, IntensityPct: DiaryScale.Default });
+
+    // the original app's own JSON file
+    var bare = NewDir();
+    var bareApi = new DiaryApi();
+    bareApi.Open(bare);
+    var b = Summary(bareApi.ImportText("""[{"id":5,"createdAt":1000,"situation":"s","beliefPct":70},{"id":6,"createdAt":0}]""", 0));
+    Check("bare entry list imports, drops the bad record", b is { Result: ImportSummary.Ok, EntriesAdded: 1, Unreadable: 1 });
+
+    // existing entries and check-ins are never overwritten
+    var keep = NewDir();
+    var keepApi = new DiaryApi();
+    keepApi.Open(keep);
+    keepApi.SaveMoodJson("""{"date":"2026-12-09","emotion":"anger","level":2,"savedAt":3}""");
+    keepApi.UpsertJson(JsonSerializer.Serialize(new DiaryEntry { Id = 11, CreatedAt = 42, Situation = "mine" }, DiaryJson.Default.DiaryEntry));
+    var k = Summary(keepApi.ImportText(backup, 0));
+    Check("existing check-in is kept", k is { CheckInsAdded: 1, CheckInsSkipped: 1 } && keepApi.WeekReportJson("2026-12-09").Contains("\"emotion\":\"anger\"", StringComparison.Ordinal));
+    var merged = JsonSerializer.Deserialize(keepApi.ListJson(), DiaryJson.Default.ListDiaryEntry)!;
+    Check("an id clash gets a new id and nothing is lost",
+        merged.Count == 3 && merged.Select(e => e.Id).Distinct().Count() == 3 && merged.Any(e => e is { Id: 11, Situation: "mine" }));
+
+    // things that are not diary files
+    Check("empty text is not recognised", Summary(fresh.ImportText("   ", 0)).Result == ImportSummary.Unrecognised);
+    Check("plain prose is not recognised", Summary(fresh.ImportText("hello there", 0)).Result == ImportSummary.Unrecognised);
+    Check("csv without diary columns is not recognised", Summary(fresh.ImportText("a,b\n1,2\n", 0)).Result == ImportSummary.Unrecognised);
+    Check("broken json is not recognised", Summary(fresh.ImportText("{not json", 0)).Result == ImportSummary.Unrecognised);
+    Check("a backup from a newer version is not recognised",
+        Summary(fresh.ImportText("""{"format":"tus-backup","version":99,"entries":[],"checkIns":[]}""", 0)).Result == ImportSummary.Unrecognised);
+    Check("a different json document is not recognised", Summary(fresh.ImportText("""{"hello":"world"}""", 0)).Result == ImportSummary.Unrecognised);
+    var gone = NewDir();
+    var goneApi = new DiaryApi();
+    goneApi.Open(gone);
+    Directory.Delete(gone, recursive: true);
+    Check("import reports a failed write", Summary(goneApi.ImportText(backup, 0)).Result == ImportSummary.WriteFailed);
 }
 
 // --- JNI bridge through a fake JNIEnv, incl. emoji (surrogate pairs)
@@ -157,6 +303,9 @@ unsafe
     var txt = (delegate* unmanaged[Cdecl]<nint, nint, int, nint>)&JniExports.ExportText;
     var saveMood = (delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)&JniExports.SaveMood;
     var weekReport = (delegate* unmanaged[Cdecl]<nint, nint, nint, nint>)&JniExports.GetWeekReport;
+    var backupExport = (delegate* unmanaged[Cdecl]<nint, nint, nint>)&JniExports.ExportBackup;
+    var docxExport = (delegate* unmanaged[Cdecl]<nint, nint, int, nint>)&JniExports.ExportDocx;
+    var importText = (delegate* unmanaged[Cdecl]<nint, nint, nint, int, nint>)&JniExports.ImportText;
 
     Check("jni open", open(env, 0, FakeJniEnv.ToJava(dir)) == 1);
     const string Emoji = "Felt 😟 about the “meeting” — 日本語";
@@ -179,6 +328,18 @@ unsafe
     Check("jni week report", week.CheckedIn == 1 && week.Days[6] is { Emotion: "joy", Level: 3 });
     Check("jni bad mood json fails safely", saveMood(env, 0, FakeJniEnv.ToJava("{bad")) == 0);
     Check("jni bad report date returns null", weekReport(env, 0, FakeJniEnv.ToJava("nope")) == 0);
+
+    var backupJson = FakeJniEnv.FromJava(backupExport(env, 0));
+    Check("jni backup has the check-in", backupJson.Contains("\"emotion\":\"joy\"", StringComparison.Ordinal));
+    var docx = Convert.FromBase64String(FakeJniEnv.FromJava(docxExport(env, 0, 0)));
+    Check("jni docx is a zip", docx.Length > 4 && docx[0] == (byte)'P' && docx[1] == (byte)'K');
+    var other = NewDir();
+    Check("jni open second folder", open(env, 0, FakeJniEnv.ToJava(other)) == 1);
+    var summaryJson = FakeJniEnv.FromJava(importText(env, 0, FakeJniEnv.ToJava(backupJson), 0));
+    Check("jni import reports what it added",
+        JsonSerializer.Deserialize(summaryJson, DiaryJson.Default.ImportSummary) is { Result: ImportSummary.Ok, CheckInsAdded: 1 });
+    Check("jni import of junk reports unrecognised",
+        JsonSerializer.Deserialize(FakeJniEnv.FromJava(importText(env, 0, FakeJniEnv.ToJava("nope"), 0)), DiaryJson.Default.ImportSummary)!.Result == ImportSummary.Unrecognised);
 }
 
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");

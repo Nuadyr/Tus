@@ -35,3 +35,16 @@ data class WeekReport(
 ) {
     val checkedInToday: Boolean get() = days.lastOrNull()?.emotion != null
 }
+
+const val IMPORT_OK = "ok"
+const val IMPORT_UNRECOGNISED = "unrecognised"
+
+/** What an import did, as worked out by the C# core. [result] is [IMPORT_OK], [IMPORT_UNRECOGNISED] or a failure. */
+data class ImportSummary(
+    val result: String,
+    val entriesAdded: Int,
+    val entriesSkipped: Int,
+    val checkInsAdded: Int,
+    val checkInsSkipped: Int,
+    val unreadable: Int,
+)

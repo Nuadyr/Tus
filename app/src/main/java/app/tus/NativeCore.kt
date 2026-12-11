@@ -1,5 +1,6 @@
 package app.tus
 
+import android.util.Base64
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONException
@@ -31,6 +32,19 @@ object NativeCore {
     @JvmStatic
     external fun exportText(fallbackOffsetMinutes: Int): String?
 
+    /** A JSON backup of every entry and check-in, or null if the core failed. */
+    @JvmStatic
+    external fun exportBackup(): String?
+
+    @JvmStatic
+    private external fun nativeExportDocx(fallbackOffsetMinutes: Int): String?
+
+    @JvmStatic
+    private external fun nativeImport(
+        text: String,
+        fallbackOffsetMinutes: Int,
+    ): String?
+
     @JvmStatic
     private external fun nativeListEntries(): String?
 
@@ -55,6 +69,38 @@ object NativeCore {
         } catch (e: JSONException) {
             Log.e(TAG, "Core returned unreadable JSON", e)
             emptyList()
+        }
+    }
+
+    /** The Word (.docx) file, or null if the core failed. The core hands it over as base64 text. */
+    fun exportDocx(fallbackOffsetMinutes: Int): ByteArray? {
+        val base64 = nativeExportDocx(fallbackOffsetMinutes) ?: return null
+        return try {
+            Base64.decode(base64, Base64.DEFAULT)
+        } catch (e: IllegalArgumentException) {
+            Log.e(TAG, "Core returned unreadable Word data", e)
+            null
+        }
+    }
+
+    /**
+     * Merges a JSON backup or a CSV into the diary without overwriting anything already there.
+     * Null if the core failed; [ImportSummary.result] says whether the text was recognised and saved.
+     */
+    fun importText(
+        text: String,
+        fallbackOffsetMinutes: Int,
+    ): ImportSummary? {
+        val json = nativeImport(text, fallbackOffsetMinutes)
+        if (json == null) {
+            Log.e(TAG, "Core returned no import summary")
+            return null
+        }
+        return try {
+            JSONObject(json).toImportSummary()
+        } catch (e: JSONException) {
+            Log.e(TAG, "Core returned an unreadable import summary", e)
+            null
         }
     }
 
@@ -90,6 +136,16 @@ object NativeCore {
         }
     }
 }
+
+private fun JSONObject.toImportSummary(): ImportSummary =
+    ImportSummary(
+        result = optString("result", IMPORT_OK),
+        entriesAdded = optInt("entriesAdded", 0),
+        entriesSkipped = optInt("entriesSkipped", 0),
+        checkInsAdded = optInt("checkInsAdded", 0),
+        checkInsSkipped = optInt("checkInsSkipped", 0),
+        unreadable = optInt("unreadable", 0),
+    )
 
 private fun JSONObject.toWeekReport(): WeekReport {
     val days = getJSONArray("days")

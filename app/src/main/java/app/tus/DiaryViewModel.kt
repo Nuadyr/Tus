@@ -34,6 +34,16 @@ class DiaryViewModel(
 
     fun delete(id: Long): Boolean = NativeCore.delete(id).also { if (it) refresh() }
 
+    /** Merges a CSV or JSON backup into the diary. Null if the core failed; the lists are refreshed either way. */
+    fun importText(
+        text: String,
+        fallbackOffsetMinutes: Int,
+    ): ImportSummary? =
+        NativeCore.importText(text, fallbackOffsetMinutes).also {
+            refresh()
+            refreshWeek()
+        }
+
     fun saveMood(
         emotion: Emotion,
         level: Int,

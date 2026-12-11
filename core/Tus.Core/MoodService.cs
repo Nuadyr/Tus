@@ -40,6 +40,39 @@ public sealed class MoodService
         }
     }
 
+    /// <summary>
+    /// Adds check-ins for days that have none, leaving every existing check-in as it is. Returns null if the
+    /// result could not be written to disk.
+    /// </summary>
+    public MergeCount? Merge(IEnumerable<MoodEntry> incoming)
+    {
+        lock (gate)
+        {
+            var days = moods.Select(m => m.Date).ToHashSet(StringComparer.Ordinal);
+            var next = new List<MoodEntry>(moods);
+            var skipped = 0;
+            foreach (var mood in incoming.Select(MoodRules.Normalise).OfType<MoodEntry>())
+            {
+                if (days.Add(mood.Date))
+                {
+                    next.Add(mood);
+                }
+                else
+                {
+                    skipped++;
+                }
+            }
+
+            var added = next.Count - moods.Count;
+            if (added == 0)
+            {
+                return new MergeCount(0, skipped);
+            }
+
+            return Persist([.. next.OrderBy(m => m.Date, StringComparer.Ordinal)]) ? new MergeCount(added, skipped) : null;
+        }
+    }
+
     private bool Persist(List<MoodEntry> next)
     {
         try

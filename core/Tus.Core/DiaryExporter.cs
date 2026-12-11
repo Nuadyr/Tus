@@ -6,30 +6,18 @@ namespace Tus.Core;
 /// <summary>CSV and plain-text renderings of the diary. Times use each entry's own UTC offset.</summary>
 public static class DiaryExporter
 {
-    private const string Bom = "\uFEFF"; // so Excel reads UTF-8 correctly
+    private const string Bom = "﻿"; // so Excel reads UTF-8 correctly
     private const string CrLf = "\r\n";
-    private const string TimeFormat = "yyyy-MM-dd HH:mm";
     private const string Blank = "-";
     private const string EntrySeparator = "\n----------------------------------------\n\n";
     private const string Quote = "\"";
     private const string EscapedQuote = "\"\"";
 
-    private static readonly string[] CsvHeaders =
-    [
-        "Date",
-        "Situation / Trigger",
-        "Automatic thought(s)",
-        "Belief in thoughts (%)",
-        "Feelings",
-        "Feeling intensity (%)",
-        "Response",
-    ];
-
     /// <param name="fallbackOffsetMinutes">Offset for entries that predate the stored per-entry offset.</param>
     public static string ToCsv(IEnumerable<DiaryEntry> entries, int fallbackOffsetMinutes)
     {
         var sb = new StringBuilder(Bom);
-        AppendCsvRow(sb, CsvHeaders);
+        AppendCsvRow(sb, CsvColumns.All);
         foreach (var e in Oldest(entries))
         {
             AppendCsvRow(
@@ -42,6 +30,8 @@ public static class DiaryExporter
                     e.Feelings,
                     e.IntensityPct.ToString(CultureInfo.InvariantCulture),
                     e.Response,
+                    DateTimeOffset.FromUnixTimeMilliseconds(e.CreatedAt)
+                        .UtcDateTime.ToString(CsvColumns.CreatedFormat, CultureInfo.InvariantCulture),
                 ]);
         }
 
@@ -70,15 +60,16 @@ public static class DiaryExporter
         return sb.ToString();
     }
 
-    private static IEnumerable<DiaryEntry> Oldest(IEnumerable<DiaryEntry> entries) =>
+    internal static IEnumerable<DiaryEntry> Oldest(IEnumerable<DiaryEntry> entries) =>
         entries.OrderBy(e => e.CreatedAt);
 
-    private static string OrBlank(string s) => string.IsNullOrWhiteSpace(s) ? Blank : s;
-
-    private static string LocalTime(DiaryEntry e, int fallbackOffsetMinutes) =>
+    /// <summary>The entry's time on the writer's own clock, to the minute.</summary>
+    internal static string LocalTime(DiaryEntry e, int fallbackOffsetMinutes) =>
         DateTimeOffset.FromUnixTimeMilliseconds(e.CreatedAt)
             .ToOffset(TimeSpan.FromMinutes(e.UtcOffsetMinutes ?? fallbackOffsetMinutes))
-            .ToString(TimeFormat, CultureInfo.InvariantCulture);
+            .ToString(CsvColumns.LocalFormat, CultureInfo.InvariantCulture);
+
+    private static string OrBlank(string s) => string.IsNullOrWhiteSpace(s) ? Blank : s;
 
     private static void AppendCsvRow(StringBuilder sb, IReadOnlyList<string> cells)
     {

@@ -12,6 +12,8 @@ namespace Tus.Core;
 [JsonSerializable(typeof(MoodEntry))]
 [JsonSerializable(typeof(List<MoodEntry>))]
 [JsonSerializable(typeof(WeekReport))]
+[JsonSerializable(typeof(DiaryBackup))]
+[JsonSerializable(typeof(ImportSummary))]
 public partial class DiaryJson : JsonSerializerContext
 {
 }

@@ -11,7 +11,7 @@ Each entry records:
 - **Feelings**: how you felt, with an intensity slider (0 to 100%).
 - **Response**: a more balanced way to look at it.
 
-You can add, edit and delete entries, and export them as CSV or share them as text from the menu.
+You can add, edit and delete entries from the list. The menu can export them as CSV or as a Word document (one table), back up everything as JSON, share them as text, and import a CSV or JSON backup. Import adds what is missing and never changes or removes anything already in the diary.
 
 **Daily check-in.** The first time you open the app each day it asks which emotion you feel most, on an emotion wheel
 (or with the radio buttons under it). You can skip it. The top of the entry list shows the last 7 days, one cell per
@@ -21,7 +21,7 @@ day, with a short summary of how often you checked in, your most common emotion 
 
 - Entries and check-ins stay on your phone.
 - The app asks for no permissions and has no network code.
-- Backups are switched off, so use Export as CSV to keep your own copy of the entries.
+- Android's own backups are switched off, so use Back up as JSON (it includes the check-ins) or Export as CSV to keep your own copy.
 
 ## Install
 
@@ -32,7 +32,7 @@ Needs Android 8.0 or newer, on a 64-bit ARM phone.
 
 ## Technical notes
 
-The interface is Kotlin with Jetpack Compose and Material 3, targeting Android 15 (API 35) with a minimum of Android 8.0 (API 26). Everything else lives in a C# core: `Tus.Core` holds the entry model, the daily check-ins and weekly report, JSON storage and CSV and text export, `Tus.Native` exposes it through JNI, and `Tus.SelfTest` runs the tests. The core is published with .NET 11 NativeAOT as `libtuscore.so` for arm64-v8a, using the Android NDK. Kotlin and C# exchange data as JSON strings through a thin wrapper, `NativeCore.kt`. Entries and check-ins are each saved to a single JSON file with atomic writes, and a corrupt file is set aside rather than overwritten. Code style is checked with ktlint and detekt before each build.
+The interface is Kotlin with Jetpack Compose and Material 3, targeting Android 15 (API 35) with a minimum of Android 8.0 (API 26). Everything else lives in a C# core: `Tus.Core` holds the entry model, the daily check-ins and weekly report, JSON storage, CSV, Word and text export, JSON backup and import, `Tus.Native` exposes it through JNI, and `Tus.SelfTest` runs the tests. The core is published with .NET 11 NativeAOT as `libtuscore.so` for arm64-v8a, using the Android NDK. Kotlin and C# exchange data as JSON strings through a thin wrapper, `NativeCore.kt`. Entries and check-ins are each saved to a single JSON file with atomic writes, and a corrupt file is set aside rather than overwritten. Code style is checked with ktlint and detekt before each build.
 
 ## Licence
 

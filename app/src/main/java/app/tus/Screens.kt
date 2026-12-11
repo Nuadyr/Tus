@@ -3,10 +3,7 @@
 package app.tus
 
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -63,21 +60,7 @@ fun DiaryApp(vm: DiaryViewModel = viewModel()) {
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var checkInOpen by rememberSaveable { mutableStateOf(false) }
 
-    val csvLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.CreateDocument("text/csv"),
-        ) { uri: Uri? ->
-            if (uri != null) {
-                val ok =
-                    runCatching {
-                        val csvText = NativeCore.exportCsv(utcOffsetMinutesAt()) ?: error("Core produced no CSV")
-                        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                            out.write(csvText.toByteArray(Charsets.UTF_8))
-                        } ?: error("Could not open file")
-                    }.isSuccess
-                notify(if (ok) "Diary exported" else "Couldn't export the diary. Try again.")
-            }
-        }
+    val transfer = rememberTransfer(vm, notify)
 
     val id = editingId
     when {
@@ -115,7 +98,7 @@ fun DiaryApp(vm: DiaryViewModel = viewModel()) {
                 onNew = { editingId = NEW_ENTRY },
                 onOpen = { editingId = it.id },
                 onEditToday = { checkInOpen = true },
-                onExportCsv = { csvLauncher.launch(context.getString(R.string.export_file_name)) },
+                transfer = transfer,
                 onShareText = {
                     val text = NativeCore.exportText(utcOffsetMinutesAt())
                     when {
@@ -151,7 +134,7 @@ private fun EntryListScreen(
     onNew: () -> Unit,
     onOpen: (DiaryEntry) -> Unit,
     onEditToday: () -> Unit,
-    onExportCsv: () -> Unit,
+    transfer: Transfer,
     onShareText: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -170,7 +153,24 @@ private fun EntryListScreen(
                                 enabled = entries.isNotEmpty(),
                                 onClick = {
                                     menuOpen = false
-                                    onExportCsv()
+                                    transfer.exportCsv()
+                                },
+                            )
+                            TusMenuItem(
+                                text = "Export as Word",
+                                icon = R.drawable.tus_ic_download,
+                                enabled = entries.isNotEmpty(),
+                                onClick = {
+                                    menuOpen = false
+                                    transfer.exportDocx()
+                                },
+                            )
+                            TusMenuItem(
+                                text = "Back up as JSON",
+                                icon = R.drawable.tus_ic_download,
+                                onClick = {
+                                    menuOpen = false
+                                    transfer.backup()
                                 },
                             )
                             TusMenuItem(
@@ -180,6 +180,14 @@ private fun EntryListScreen(
                                 onClick = {
                                     menuOpen = false
                                     onShareText()
+                                },
+                            )
+                            TusMenuItem(
+                                text = "Import from file",
+                                icon = R.drawable.tus_ic_upload,
+                                onClick = {
+                                    menuOpen = false
+                                    transfer.importFile()
                                 },
                             )
                         }
