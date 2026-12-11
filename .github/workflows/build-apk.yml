@@ -1,10 +1,7 @@
 name: Build APK
 
+# Manual only: run it from the Actions tab (Run workflow). Choose a v* tag as the ref to also publish a release.
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -14,7 +11,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      # Optional signing secrets - see README. Without them the APK is signed with a debug key.
+      # Optional signing secrets. Without them the APK is signed with a debug key.
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
