@@ -283,6 +283,8 @@ MoodEntry Mood(string date, string emotion, int level = 2) =>
     Check("a backup from a newer version is not recognised",
         Summary(fresh.ImportText("""{"format":"tus-backup","version":99,"entries":[],"checkIns":[]}""", 0)).Result == ImportSummary.Unrecognised);
     Check("a different json document is not recognised", Summary(fresh.ImportText("""{"hello":"world"}""", 0)).Result == ImportSummary.Unrecognised);
+    Check("json with no format name is not recognised", Summary(fresh.ImportText("""{"version":1,"entries":[]}""", 0)).Result == ImportSummary.Unrecognised);
+    Check("json with a format name but no version is not recognised", Summary(fresh.ImportText("""{"format":"tus-backup","entries":[]}""", 0)).Result == ImportSummary.Unrecognised);
     var gone = NewDir();
     var goneApi = new DiaryApi();
     goneApi.Open(gone);

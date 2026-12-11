@@ -66,7 +66,10 @@ public static class DiaryImporter
     private static ImportBatch? FromBackup(string json)
     {
         var backup = JsonSerializer.Deserialize(json, DiaryJson.Default.DiaryBackup);
-        if (backup is null || backup.Format != DiaryBackup.FormatName || backup.Version > DiaryBackup.CurrentVersion)
+        if (backup is null
+            || backup.Format != DiaryBackup.FormatName
+            || backup.Version < 1
+            || backup.Version > DiaryBackup.CurrentVersion)
         {
             return null;
         }

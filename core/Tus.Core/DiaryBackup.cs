@@ -6,9 +6,11 @@ public sealed record DiaryBackup
     public const string FormatName = "tus-backup";
     public const int CurrentVersion = 1;
 
-    public string Format { get; init; } = FormatName;
+    // No defaults on purpose: a file is only a backup if it says so itself. Some System.Text.Json versions fill
+    // a missing field from the default, which would make any JSON document with a "{" at the front look like one.
+    public string? Format { get; init; }
 
-    public int Version { get; init; } = CurrentVersion;
+    public int Version { get; init; }
 
     /// <summary>When the backup was made, milliseconds since the Unix epoch (UTC).</summary>
     public long ExportedAt { get; init; }

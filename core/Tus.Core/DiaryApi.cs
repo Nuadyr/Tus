@@ -37,6 +37,8 @@ public sealed class DiaryApi
         JsonSerializer.Serialize(
             new DiaryBackup
             {
+                Format = DiaryBackup.FormatName,
+                Version = DiaryBackup.CurrentVersion,
                 ExportedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 Entries = Service().Snapshot(),
                 CheckIns = Moods().Snapshot(),
