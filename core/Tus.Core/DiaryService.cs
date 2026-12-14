@@ -83,6 +83,8 @@ public sealed class DiaryService
     private const long MillisPerMinute = 60_000;
     private const char FieldSeparator = '\u001F';
 
+    // The brain areas, physical reactions and before-trigger text are left out on purpose: an older backup of an entry
+    // that has since been given those fields must still count as "already here", not be added a second time.
     private static string Fingerprint(DiaryEntry e) =>
         string.Join(
             FieldSeparator,

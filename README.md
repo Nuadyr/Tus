@@ -11,7 +11,15 @@ Each entry records:
 - **Feelings**: how you felt, with an intensity slider (0 to 100%).
 - **Response**: a more balanced way to look at it.
 
-You can add, edit and delete entries from the list. The menu can export them as CSV or as a Word document (one table), back up everything as JSON, share them as text, and import a CSV or JSON backup. Import adds what is missing and never changes or removes anything already in the diary.
+Under those four, an optional **More about this moment** section adds:
+
+- **Brain activity**: tick where in your head you felt the most physical activity (front, top, back, left, right, deep inside, or the base where the head meets the neck). Left and right are your own.
+- **Physical reactions**: tick what you noticed in your body (racing heart, tight chest, sweating and so on), and add anything else in your own words.
+- **Before the trigger**: what happened in the half hour before, covering how you were feeling, what you were doing and what went on.
+
+Entries saved before these sections existed open as before; their new CSV and Word columns are simply empty.
+
+You can add, edit and delete entries from the list. The menu can export them as CSV or as a Word document (one table, now ten columns), back up everything as JSON, share them as text, and import a CSV or JSON backup. Import adds what is missing and never changes or removes anything already in the diary.
 
 **Daily check-in.** The first time you open the app each day it asks which emotion you feel most, on an emotion wheel
 (or with the radio buttons under it). You can skip it. The top of the entry list shows the last 7 days, one cell per

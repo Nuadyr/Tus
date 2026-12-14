@@ -133,9 +133,9 @@ MoodEntry Mood(string date, string emotion, int level = 2) =>
     };
     var csv = DiaryExporter.ToCsv(entries, UkSummerOffsetMinutes);
     var expected =
-        "\uFEFF\"Date\",\"Situation / Trigger\",\"Automatic thought(s)\",\"Belief in thoughts (%)\",\"Feelings\",\"Feeling intensity (%)\",\"Response\",\"Created (UTC)\"\r\n" +
-        "\"2026-01-01 13:00\",\"early\",\"t1\",\"80\",\"f1\",\"20\",\"r1\",\"2026-01-01T12:00:00.000Z\"\r\n" +
-        "\"2026-01-01 13:00\",\"late, \"\"quoted\"\"\nline\",\"t2\",\"50\",\"f2\",\"50\",\"\",\"2026-01-01T13:00:00.000Z\"\r\n";
+        "\uFEFF\"Date\",\"Situation / Trigger\",\"Automatic thought(s)\",\"Belief in thoughts (%)\",\"Feelings\",\"Feeling intensity (%)\",\"Response\",\"Brain activity\",\"Physical reactions\",\"Other physical reactions\",\"Before the trigger (previous 30 minutes)\",\"Created (UTC)\"\r\n" +
+        "\"2026-01-01 13:00\",\"early\",\"t1\",\"80\",\"f1\",\"20\",\"r1\",\"\",\"\",\"\",\"\",\"2026-01-01T12:00:00.000Z\"\r\n" +
+        "\"2026-01-01 13:00\",\"late, \"\"quoted\"\"\nline\",\"t2\",\"50\",\"f2\",\"50\",\"\",\"\",\"\",\"\",\"\",\"2026-01-01T13:00:00.000Z\"\r\n";
     // entry 1 has no offset -> fallback +60 -> 13:00; entry 2 is 1h later but offset 0 -> 13:00
     Check("csv exact", csv == expected);
     var text = DiaryExporter.ToPlainText(entries, 0);
@@ -182,15 +182,151 @@ MoodEntry Mood(string date, string emotion, int level = 2) =>
             .Select(d => d.Name == w + "br" ? "\n" : d.Name == w + "tab" ? "\t" : d.Value));
     Check("docx has a header row plus one row per entry", rows.Count == 3);
     Check("docx header row repeats and is bold",
-        rows[0].Descendants(w + "tblHeader").Any() && rows[0].Descendants(w + "b").Count() == 7);
-    Check("docx header text", CellText(rows[0], 0) == "Date" && CellText(rows[0], 6) == "Response" && rows[0].Elements(w + "tc").Count() == 7);
+        rows[0].Descendants(w + "tblHeader").Any() && rows[0].Descendants(w + "b").Count() == 10);
+    Check("docx header text", CellText(rows[0], 0) == "Date" && CellText(rows[0], 6) == "Response" && CellText(rows[0], 9) == "Before the trigger (previous 30 minutes)" && rows[0].Elements(w + "tc").Count() == 10);
     Check("docx rows oldest first", CellText(rows[1], 1) == "early" && CellText(rows[1], 3) == "80" && CellText(rows[2], 0) == "2026-01-01 13:00");
     Check("docx escapes, keeps breaks and tabs", CellText(rows[2], 1) == "a & b <c>\nsecond line\ttabbed");
     Check("docx drops control characters, keeps emoji", CellText(rows[2], 2) == "bell gone 😟");
-    Check("docx grid matches the cells", body.Element(w + "tbl")!.Element(w + "tblGrid")!.Elements(w + "gridCol").Count() == 7);
+    Check("docx grid matches the cells", body.Element(w + "tbl")!.Element(w + "tblGrid")!.Elements(w + "gridCol").Count() == 10);
     Check("docx is the same every time for the same input",
         bytes.SequenceEqual(DiaryDocx.Build(entries, 0, new DateTimeOffset(2026, 12, 10, 8, 30, 0, TimeSpan.Zero))));
     File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "tus-selftest-sample.docx"), bytes);
+}
+
+// --- brain activity, physical reactions and what happened before the trigger
+{
+    Check("catalogue ids are unique, lower-case and free of separators",
+        new[] { BrainAreaCatalogue.All, PhysicalReactionCatalogue.All }.All(cat =>
+            cat.Select(c => c.Id).Distinct().Count() == cat.Length
+            && cat.All(c => c.Id == c.Id.ToLowerInvariant() && !c.Id.Contains(';', StringComparison.Ordinal) && !c.Id.Contains(' ', StringComparison.Ordinal))));
+    Check("catalogue labels are unique and safe in a CSV cell",
+        new[] { BrainAreaCatalogue.All, PhysicalReactionCatalogue.All }.All(cat =>
+            cat.Select(c => c.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count() == cat.Length
+            && cat.All(c => c.Label.Trim().Length > 0 && !c.Label.Contains(';', StringComparison.Ordinal))));
+
+    var cleaned = ChoiceList.Clean(["TOP", " front ", "front", "nonsense", null, ""], BrainAreaCatalogue.All);
+    Check("clean keeps known ids once, in catalogue order", cleaned.SequenceEqual(["front", "top"]));
+    Check("clean of null is empty", ChoiceList.Clean(null, BrainAreaCatalogue.All).Count == 0);
+
+    var full = new DiaryEntry
+    {
+        Id = 21,
+        CreatedAt = Jan1,
+        Situation = "s",
+        UtcOffsetMinutes = 0,
+        BrainAreas = ["left", "front"],
+        PhysicalReactions = ["sweating", "racing-heart"],
+        PhysicalOther = "ringing ears; \"buzzing\"\nlegs",
+        BeforeTrigger = "Slept badly.\nArgued with a colleague, then skipped lunch.",
+    };
+
+    // stored and listed
+    var dir = NewDir();
+    var api = new DiaryApi();
+    api.Open(dir);
+    Check("upsert with the new fields", api.UpsertJson(JsonSerializer.Serialize(full, DiaryJson.Default.DiaryEntry)));
+    var listed = JsonSerializer.Deserialize(api.ListJson(), DiaryJson.Default.ListDiaryEntry)!.Single();
+    Check("new fields are stored cleaned and in catalogue order",
+        listed.BrainAreas.SequenceEqual(["front", "left"])
+        && listed.PhysicalReactions.SequenceEqual(["racing-heart", "sweating"])
+        && listed.PhysicalOther == full.PhysicalOther
+        && listed.BeforeTrigger == full.BeforeTrigger);
+    var reopened = new DiaryApi();
+    reopened.Open(dir);
+    Check("new fields survive a reload", reopened.ListJson() == api.ListJson());
+    Check("list uses camelCase keys the Kotlin side reads",
+        api.ListJson().Contains("\"brainAreas\":[\"front\",\"left\"]", StringComparison.Ordinal)
+        && api.ListJson().Contains("\"physicalReactions\":", StringComparison.Ordinal)
+        && api.ListJson().Contains("\"physicalOther\":", StringComparison.Ordinal)
+        && api.ListJson().Contains("\"beforeTrigger\":", StringComparison.Ordinal));
+
+    // explicit nulls and unknown ids from a hand-edited file or an older build
+    Check("upsert cleans nulls and unknown ids",
+        api.UpsertJson("""{"id":22,"createdAt":5,"situation":"x","thoughts":"","beliefPct":50,"feelings":"","intensityPct":50,"response":"","brainAreas":null,"physicalReactions":["bogus","tingling"],"physicalOther":null,"beforeTrigger":null}""")
+        && JsonSerializer.Deserialize(api.ListJson(), DiaryJson.Default.ListDiaryEntry)!.Single(e => e.Id == 22)
+            is { BrainAreas.Count: 0, PhysicalOther: "", BeforeTrigger: "" } cleanedEntry
+        && cleanedEntry.PhysicalReactions.SequenceEqual(["tingling"]));
+
+    // a file written before these fields existed
+    var legacyDir = NewDir();
+    File.WriteAllText(
+        Path.Combine(legacyDir, "cbt_diary.json"),
+        """[{"id":5,"createdAt":1000,"situation":"s","thoughts":"t","beliefPct":70,"feelings":"f","intensityPct":30,"response":"r"}]""");
+    var old = new DiaryService(new DiaryStore(legacyDir)).Snapshot().Single();
+    Check("legacy file loads with empty new fields",
+        old.BrainAreas is { Count: 0 } && old.PhysicalReactions is { Count: 0 } && old.PhysicalOther == "" && old.BeforeTrigger == "");
+
+    // equality compares the lists by content
+    var copy = JsonSerializer.Deserialize(JsonSerializer.Serialize(full, DiaryJson.Default.DiaryEntry), DiaryJson.Default.DiaryEntry)!;
+    Check("entries with the same list contents are equal", copy.Equals(full) && copy.GetHashCode() == full.GetHashCode());
+    Check("entries with different lists are not equal", !(full with { BrainAreas = ["top"] }).Equals(full));
+
+    // exports
+    var csv = DiaryExporter.ToCsv([full], 0);
+    Check("csv carries the new columns",
+        csv.Contains("\"Front (forehead); Left side\"", StringComparison.Ordinal)
+        && csv.Contains("\"Racing or pounding heart; Sweating\"", StringComparison.Ordinal)
+        && csv.Contains("Slept badly.\nArgued with a colleague", StringComparison.Ordinal));
+    var text = DiaryExporter.ToPlainText([full], 0);
+    Check("text shows the new sections",
+        text.Contains("Brain activity (where it felt most active):\nFront (forehead), Left side\n", StringComparison.Ordinal)
+        && text.Contains("Physical reactions:\nRacing or pounding heart, Sweating, other: ringing ears", StringComparison.Ordinal)
+        && text.Contains("Before the trigger (previous 30 minutes):\nSlept badly.", StringComparison.Ordinal));
+    Check("text leaves the new sections out when empty",
+        !DiaryExporter.ToPlainText([new DiaryEntry { Id = 1, CreatedAt = Jan1, Situation = "s" }], 0).Contains("Brain activity", StringComparison.Ordinal)
+        && !DiaryExporter.ToPlainText([new DiaryEntry { Id = 1, CreatedAt = Jan1, Situation = "s" }], 0).Contains("Before the trigger", StringComparison.Ordinal));
+    Check("text shows only other physical reactions when none are ticked",
+        DiaryExporter.ToPlainText([new DiaryEntry { Id = 1, CreatedAt = Jan1, PhysicalOther = "cold hands" }], 0)
+            .Contains("Physical reactions:\nother: cold hands\n", StringComparison.Ordinal));
+
+    var docx = DiaryDocx.Build([full], 0, new DateTimeOffset(2026, 12, 10, 8, 30, 0, TimeSpan.Zero));
+    using var zip = new ZipArchive(new MemoryStream(docx), ZipArchiveMode.Read);
+    using var stream = zip.GetEntry("word/document.xml")!.Open();
+    XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    var row = XDocument.Load(stream).Root!.Element(w + "body")!.Element(w + "tbl")!.Elements(w + "tr").ElementAt(1);
+    string Cell(int i) =>
+        string.Concat(row.Elements(w + "tc").ElementAt(i).Descendants().Where(d => d.Name == w + "t" || d.Name == w + "br")
+            .Select(d => d.Name == w + "br" ? "\n" : d.Value));
+    Check("docx row has the new cells",
+        row.Elements(w + "tc").Count() == 10
+        && Cell(7) == "Front (forehead); Left side"
+        && Cell(8).StartsWith("Racing or pounding heart; Sweating\nOther: ringing ears", StringComparison.Ordinal)
+        && Cell(9).StartsWith("Slept badly.\nArgued", StringComparison.Ordinal));
+
+    // backup and CSV round trips
+    var backup = api.ExportBackupJson();
+    var viaBackup = new DiaryApi();
+    viaBackup.Open(NewDir());
+    viaBackup.ImportText(backup, 0);
+    Check("backup round trip keeps the new fields", viaBackup.ListJson() == api.ListJson());
+
+    var viaCsv = new DiaryApi();
+    viaCsv.Open(NewDir());
+    viaCsv.ImportText(api.ExportCsv(0), 0);
+    var back = JsonSerializer.Deserialize(viaCsv.ListJson(), DiaryJson.Default.ListDiaryEntry)!.Single(e => e.Id != 22 && e.Situation == "s");
+    Check("csv round trip keeps the new fields",
+        back.BrainAreas.SequenceEqual(["front", "left"])
+        && back.PhysicalReactions.SequenceEqual(["racing-heart", "sweating"])
+        && back.PhysicalOther == full.PhysicalOther
+        && back.BeforeTrigger == full.BeforeTrigger);
+
+    // a CSV whose reaction cell holds something off the list keeps it as text
+    var offList = new DiaryApi();
+    offList.Open(NewDir());
+    const string Header = "Date,Situation / Trigger,Brain activity,Physical reactions,Other physical reactions\r\n";
+    offList.ImportText(Header + "2026-01-01 12:00,x,Top (crown),\"Sweating; Goosebumps\",jittery\r\n", 0);
+    var kept = JsonSerializer.Deserialize(offList.ListJson(), DiaryJson.Default.ListDiaryEntry)!.Single();
+    Check("csv reactions off the list are kept as text",
+        kept.PhysicalReactions.SequenceEqual(["sweating"]) && kept.PhysicalOther == "Goosebumps; jittery" && kept.BrainAreas.SequenceEqual(["top"]));
+
+    // an older backup of an entry that has since gained these fields is not added a second time
+    var edited = new DiaryApi();
+    edited.Open(NewDir());
+    edited.UpsertJson("""{"id":31,"createdAt":1767268800000,"situation":"s","thoughts":"t","beliefPct":50,"feelings":"","intensityPct":50,"response":""}""");
+    edited.UpsertJson("""{"id":31,"createdAt":1767268800000,"situation":"s","thoughts":"t","beliefPct":50,"feelings":"","intensityPct":50,"response":"","brainAreas":["top"],"beforeTrigger":"tired"}""");
+    var summary = JsonSerializer.Deserialize(
+        edited.ImportText("""[{"id":31,"createdAt":1767268800000,"situation":"s","thoughts":"t","beliefPct":50,"feelings":"","intensityPct":50,"response":""}]""", 0), DiaryJson.Default.ImportSummary)!;
+    Check("an older copy of an edited entry is skipped", summary is { EntriesAdded: 0, EntriesSkipped: 1 });
 }
 
 // --- backup, import and merge

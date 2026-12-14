@@ -30,6 +30,10 @@ public static class DiaryExporter
                     e.Feelings,
                     e.IntensityPct.ToString(CultureInfo.InvariantCulture),
                     e.Response,
+                    ChoiceList.Labels(e.BrainAreas, BrainAreaCatalogue.All, ChoiceList.CsvSeparator),
+                    ChoiceList.Labels(e.PhysicalReactions, PhysicalReactionCatalogue.All, ChoiceList.CsvSeparator),
+                    e.PhysicalOther ?? "",
+                    e.BeforeTrigger ?? "",
                     DateTimeOffset.FromUnixTimeMilliseconds(e.CreatedAt)
                         .UtcDateTime.ToString(CsvColumns.CreatedFormat, CultureInfo.InvariantCulture),
                 ]);
@@ -55,9 +59,22 @@ public static class DiaryExporter
             sb.Append($"Automatic thought(s) (belief {e.BeliefPct}%):\n").Append(OrBlank(e.Thoughts)).Append("\n\n");
             sb.Append($"Feelings (intensity {e.IntensityPct}%):\n").Append(OrBlank(e.Feelings)).Append("\n\n");
             sb.Append("Response:\n").Append(OrBlank(e.Response)).Append('\n');
+
+            // The extra sections only appear when something was written, so older entries read as they always did.
+            AppendOptional(sb, "Brain activity (where it felt most active):", ChoiceList.Labels(e.BrainAreas, BrainAreaCatalogue.All, ", "));
+            AppendOptional(sb, "Physical reactions:", EntryRules.PhysicalSummary(e, ", ", ", ", "other: "));
+            AppendOptional(sb, "Before the trigger (previous 30 minutes):", e.BeforeTrigger ?? "");
         }
 
         return sb.ToString();
+    }
+
+    private static void AppendOptional(StringBuilder sb, string title, string body)
+    {
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            sb.Append('\n').Append(title).Append('\n').Append(body).Append('\n');
+        }
     }
 
     internal static IEnumerable<DiaryEntry> Oldest(IEnumerable<DiaryEntry> entries) =>

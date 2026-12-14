@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +52,7 @@ private const val NEW_ENTRY = 0L
 private const val MAX_SHARE_TEXT_CHARS = 200_000
 private const val WEEK_ITEM_KEY = "week"
 private const val EMPTY_ITEM_KEY = "empty"
+private const val OTHER_FIELD_MIN_LINES = 2
 
 @Composable
 fun DiaryApp(vm: DiaryViewModel = viewModel()) {
@@ -266,6 +269,9 @@ private fun EntryCard(
             CardSection("Automatic thought(s)", entry.thoughts, "Belief", entry.beliefPct)
             CardSection("Feelings", entry.feelings, "Intensity", entry.intensityPct)
             CardSection("Response", entry.response)
+            CardSection("Brain activity", choiceLabels(entry.brainAreas, BrainArea.entries))
+            CardSection("Physical reactions", physicalSummary(entry))
+            CardSection("Before the trigger (previous 30 minutes)", entry.beforeTrigger)
         }
     }
 }
@@ -318,6 +324,10 @@ private fun EntryEditorScreen(
     var feelings by rememberSaveable(key) { mutableStateOf(existing?.feelings ?: "") }
     var intensity by rememberSaveable(key) { mutableStateOf(existing?.intensityPct ?: DEFAULT_PCT) }
     var response by rememberSaveable(key) { mutableStateOf(existing?.response ?: "") }
+    var brainAreas by rememberSaveable(key) { mutableStateOf(existing?.brainAreas.orEmpty()) }
+    var reactions by rememberSaveable(key) { mutableStateOf(existing?.physicalReactions.orEmpty()) }
+    var physicalOther by rememberSaveable(key) { mutableStateOf(existing?.physicalOther ?: "") }
+    var beforeTrigger by rememberSaveable(key) { mutableStateOf(existing?.beforeTrigger ?: "") }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
 
@@ -327,8 +337,15 @@ private fun EntryEditorScreen(
             belief != (existing?.beliefPct ?: DEFAULT_PCT) ||
             feelings != (existing?.feelings ?: "") ||
             intensity != (existing?.intensityPct ?: DEFAULT_PCT) ||
-            response != (existing?.response ?: "")
-    val canSave = listOf(situation, thoughts, feelings, response).any { it.isNotBlank() }
+            response != (existing?.response ?: "") ||
+            brainAreas.toSet() != existing?.brainAreas.orEmpty().toSet() ||
+            reactions.toSet() != existing?.physicalReactions.orEmpty().toSet() ||
+            physicalOther != (existing?.physicalOther ?: "") ||
+            beforeTrigger != (existing?.beforeTrigger ?: "")
+    val canSave =
+        listOf(situation, thoughts, feelings, response, physicalOther, beforeTrigger).any { it.isNotBlank() } ||
+            brainAreas.isNotEmpty() ||
+            reactions.isNotEmpty()
 
     fun attemptClose() {
         if (dirty) confirmDiscard = true else onClose()
@@ -361,6 +378,10 @@ private fun EntryEditorScreen(
                                     intensityPct = intensity,
                                     response = response.trim(),
                                     utcOffsetMinutes = existing?.utcOffsetMinutes ?: utcOffsetMinutesAt(now),
+                                    brainAreas = brainAreas,
+                                    physicalReactions = reactions,
+                                    physicalOther = physicalOther.trim(),
+                                    beforeTrigger = beforeTrigger.trim(),
                                 ),
                             )
                         },
@@ -420,6 +441,17 @@ private fun EntryEditorScreen(
                 value = response,
                 onChange = { response = it },
             )
+
+            MoreAboutMoment(
+                brainAreas = brainAreas,
+                onBrainAreaToggle = { id, ticked -> brainAreas = brainAreas.toggled(id, ticked) },
+                reactions = reactions,
+                onReactionToggle = { id, ticked -> reactions = reactions.toggled(id, ticked) },
+                physicalOther = physicalOther,
+                onPhysicalOtherChange = { physicalOther = it },
+                beforeTrigger = beforeTrigger,
+                onBeforeTriggerChange = { beforeTrigger = it },
+            )
         }
     }
 
@@ -442,4 +474,69 @@ private fun EntryEditorScreen(
             onKeepEditing = { confirmDiscard = false },
         )
     }
+}
+
+/** Adds [id] once, or removes it. Order does not matter: the C# core puts the ids in list order when it saves. */
+private fun List<String>.toggled(
+    id: String,
+    ticked: Boolean,
+): List<String> = if (ticked) (this - id) + id else this - id
+
+/** The optional extras under the four worksheet fields: where it felt active in the head, the body, and the lead-up. */
+@Composable
+private fun MoreAboutMoment(
+    brainAreas: List<String>,
+    onBrainAreaToggle: (String, Boolean) -> Unit,
+    reactions: List<String>,
+    onReactionToggle: (String, Boolean) -> Unit,
+    physicalOther: String,
+    onPhysicalOtherChange: (String) -> Unit,
+    beforeTrigger: String,
+    onBeforeTriggerChange: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            "More about this moment",
+            style = MaterialTheme.typography.titleMedium,
+            color = LocalTusColors.current.heading,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            "All optional. Add whatever you noticed.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    TusCheckGroup(
+        title = "Brain activity",
+        hint =
+            "Where in your head did you feel the most physical activity, such as pressure, tingling, buzzing " +
+                "or heat? Tick any that apply. Left and right are your own left and right.",
+        options = BrainArea.entries,
+        selected = brainAreas,
+        onToggle = onBrainAreaToggle,
+    )
+
+    TusCheckGroup(
+        title = "Physical reactions",
+        hint = "What did you notice in your body at the time? Tick any that apply.",
+        options = PhysicalReaction.entries,
+        selected = reactions,
+        onToggle = onReactionToggle,
+    )
+    TusTextField(
+        label = "Other physical reactions",
+        hint = "Anything else you noticed in your body",
+        value = physicalOther,
+        onChange = onPhysicalOtherChange,
+        minLines = OTHER_FIELD_MIN_LINES,
+    )
+
+    TusTextField(
+        label = "Before the trigger (previous 30 minutes)",
+        hint = "In the half hour before: how were you feeling, what were you doing, what happened?",
+        value = beforeTrigger,
+        onChange = onBeforeTriggerChange,
+    )
 }

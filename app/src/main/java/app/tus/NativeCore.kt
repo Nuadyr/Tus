@@ -175,6 +175,10 @@ private fun DiaryEntry.toJson(): JSONObject =
         .put("feelings", feelings)
         .put("intensityPct", intensityPct)
         .put("response", response)
+        .put("brainAreas", JSONArray(brainAreas))
+        .put("physicalReactions", JSONArray(physicalReactions))
+        .put("physicalOther", physicalOther)
+        .put("beforeTrigger", beforeTrigger)
         .apply { utcOffsetMinutes?.let { put("utcOffsetMinutes", it) } }
 
 private fun JSONObject.toEntry(): DiaryEntry =
@@ -188,4 +192,13 @@ private fun JSONObject.toEntry(): DiaryEntry =
         intensityPct = optInt("intensityPct", DEFAULT_PCT),
         response = optString("response", ""),
         utcOffsetMinutes = if (isNull("utcOffsetMinutes")) null else getInt("utcOffsetMinutes"),
+        brainAreas = stringList("brainAreas"),
+        physicalReactions = stringList("physicalReactions"),
+        physicalOther = optString("physicalOther", ""),
+        beforeTrigger = optString("beforeTrigger", ""),
     )
+
+private fun JSONObject.stringList(name: String): List<String> {
+    val array = optJSONArray(name) ?: return emptyList()
+    return List(array.length()) { i -> array.optString(i, "") }.filter { it.isNotEmpty() }
+}

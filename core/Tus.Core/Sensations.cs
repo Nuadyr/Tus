@@ -1,0 +1,132 @@
+namespace Tus.Core;
+
+/// <summary>One tickable option: the stable <see cref="Id"/> that is stored, and the <see cref="Label"/> that exports show.</summary>
+public readonly record struct Choice(string Id, string Label);
+
+/// <summary>
+/// Where in the head the writer felt the most physical activity. The Kotlin UI has the same list with the same ids
+/// (BrainArea in Sensations.kt); keep the two in step. Left and right are the writer's own left and right.
+/// </summary>
+public static class BrainAreaCatalogue
+{
+    public static readonly Choice[] All =
+    [
+        new("front", "Front (forehead)"),
+        new("top", "Top (crown)"),
+        new("back", "Back of head"),
+        new("left", "Left side"),
+        new("right", "Right side"),
+        new("deep", "Deep inside (centre)"),
+        new("base", "Base (where head meets neck)"),
+    ];
+}
+
+/// <summary>Common bodily reactions. The Kotlin UI has the same list with the same ids (PhysicalReaction); keep them in step.</summary>
+public static class PhysicalReactionCatalogue
+{
+    public static readonly Choice[] All =
+    [
+        new("racing-heart", "Racing or pounding heart"),
+        new("tight-chest", "Tight chest"),
+        new("short-breath", "Short of breath"),
+        new("sweating", "Sweating"),
+        new("trembling", "Trembling or shaking"),
+        new("nausea", "Nausea or churning stomach"),
+        new("dizzy", "Dizzy or light-headed"),
+        new("tense-muscles", "Tense muscles"),
+        new("headache", "Headache"),
+        new("hot-flushed", "Hot or flushed"),
+        new("cold-numb", "Cold or numb"),
+        new("tingling", "Tingling or pins and needles"),
+        new("dry-mouth", "Dry mouth"),
+        new("tired-heavy", "Tired or heavy body"),
+    ];
+}
+
+/// <summary>Cleaning, naming and parsing of the id lists stored on an entry.</summary>
+public static class ChoiceList
+{
+    /// <summary>Separator between labels in one CSV cell. No label contains it.</summary>
+    public const string CsvSeparator = "; ";
+
+    /// <summary>Known ids only, each once, in catalogue order. Null, blank and unknown ids are dropped.</summary>
+    public static List<string> Clean(IEnumerable<string?>? ids, Choice[] catalogue)
+    {
+        if (ids is null)
+        {
+            return [];
+        }
+
+        var wanted = ids
+            .Where(id => id is not null)
+            .Select(id => id!.Trim().ToLowerInvariant())
+            .ToHashSet(StringComparer.Ordinal);
+        return [.. catalogue.Where(c => wanted.Contains(c.Id)).Select(c => c.Id)];
+    }
+
+    /// <summary>The labels for the ids, in catalogue order, joined with <paramref name="separator"/>.</summary>
+    public static string Labels(IEnumerable<string>? ids, Choice[] catalogue, string separator) =>
+        string.Join(separator, Clean(ids, catalogue).Select(id => catalogue.First(c => c.Id == id).Label));
+
+    /// <summary>
+    /// Reads a cell of labels (as written by <see cref="Labels"/>; ids work too) back into ids. Pieces that match
+    /// nothing in the catalogue are returned in <paramref name="unknown"/> so the caller can keep them.
+    /// </summary>
+    public static List<string> FromLabels(string? cell, Choice[] catalogue, out List<string> unknown)
+    {
+        var found = new List<string>();
+        unknown = [];
+        foreach (var raw in (cell ?? "").Split(';'))
+        {
+            var piece = raw.Trim();
+            if (piece.Length == 0)
+            {
+                continue;
+            }
+
+            var match = catalogue.FirstOrDefault(c =>
+                string.Equals(c.Label, piece, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(c.Id, piece, StringComparison.OrdinalIgnoreCase));
+            if (match.Id is null)
+            {
+                unknown.Add(piece);
+            }
+            else
+            {
+                found.Add(match.Id);
+            }
+        }
+
+        return Clean(found, catalogue);
+    }
+}
+
+/// <summary>Rules for the optional "more about this moment" fields of an entry.</summary>
+public static class EntryRules
+{
+    /// <summary>
+    /// The entry with its sensation fields made safe: no nulls (an older file simply lacks them, and some
+    /// System.Text.Json versions then leave null), only known ids, each once.
+    /// </summary>
+    public static DiaryEntry CleanExtras(DiaryEntry entry) =>
+        entry with
+        {
+            BrainAreas = ChoiceList.Clean(entry.BrainAreas, BrainAreaCatalogue.All),
+            PhysicalReactions = ChoiceList.Clean(entry.PhysicalReactions, PhysicalReactionCatalogue.All),
+            PhysicalOther = entry.PhysicalOther ?? "",
+            BeforeTrigger = entry.BeforeTrigger ?? "",
+        };
+
+    /// <summary>The ticked reactions and the free-text one as a single line or block of text for people to read.</summary>
+    public static string PhysicalSummary(DiaryEntry e, string labelSeparator, string otherJoiner, string otherPrefix)
+    {
+        var labels = ChoiceList.Labels(e.PhysicalReactions, PhysicalReactionCatalogue.All, labelSeparator);
+        var other = (e.PhysicalOther ?? "").Trim();
+        if (other.Length == 0)
+        {
+            return labels;
+        }
+
+        return labels.Length == 0 ? otherPrefix + other : labels + otherJoiner + otherPrefix + other;
+    }
+}

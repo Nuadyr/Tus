@@ -100,7 +100,7 @@ public static class DiaryImporter
     private static DiaryEntry? CleanEntry(DiaryEntry? entry) =>
         entry is null || entry.CreatedAt <= 0
             ? null
-            : entry with
+            : EntryRules.CleanExtras(entry) with
             {
                 Situation = entry.Situation ?? "",
                 Thoughts = entry.Thoughts ?? "",
@@ -130,7 +130,11 @@ public static class DiaryImporter
             Find(header, CsvColumns.Feelings),
             Find(header, CsvColumns.Intensity),
             Find(header, CsvColumns.Response),
-            Find(header, CsvColumns.Created));
+            Find(header, CsvColumns.Created),
+            Find(header, CsvColumns.BrainActivity),
+            Find(header, CsvColumns.PhysicalReactions),
+            Find(header, CsvColumns.PhysicalOther),
+            Find(header, CsvColumns.BeforeTrigger));
         if (columns.Date < 0 && columns.Created < 0)
         {
             return null;
@@ -196,6 +200,12 @@ public static class DiaryImporter
             return null;
         }
 
+        var brain = ChoiceList.FromLabels(Cell(row, c.BrainActivity), BrainAreaCatalogue.All, out _);
+        var reactions = ChoiceList.FromLabels(Cell(row, c.PhysicalReactions), PhysicalReactionCatalogue.All, out var unknown);
+
+        // Reactions in the file that are not on the list are kept as text rather than lost.
+        var other = string.Join("; ", unknown.Append(Cell(row, c.PhysicalOther).Trim()).Where(t => t.Length > 0));
+
         return new DiaryEntry
         {
             CreatedAt = createdAt,
@@ -206,6 +216,10 @@ public static class DiaryImporter
             IntensityPct = Pct(Cell(row, c.Intensity)),
             Response = Cell(row, c.Response),
             UtcOffsetMinutes = offset,
+            BrainAreas = brain,
+            PhysicalReactions = reactions,
+            PhysicalOther = other,
+            BeforeTrigger = Cell(row, c.BeforeTrigger),
         };
     }
 
@@ -236,5 +250,9 @@ public static class DiaryImporter
         int Feelings,
         int Intensity,
         int Response,
-        int Created);
+        int Created,
+        int BrainActivity,
+        int PhysicalReactions,
+        int PhysicalOther,
+        int BeforeTrigger);
 }

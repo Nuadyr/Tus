@@ -36,7 +36,7 @@ public sealed class DiaryStore
             var json = File.ReadAllText(path, Utf8NoBom);
             var entries = JsonSerializer.Deserialize(json, DiaryJson.Default.ListDiaryEntry)
                 ?? throw new JsonException("Diary file held a null document.");
-            return [.. entries.OrderByDescending(e => e.CreatedAt)];
+            return [.. entries.Select(EntryRules.CleanExtras).OrderByDescending(e => e.CreatedAt)];
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {

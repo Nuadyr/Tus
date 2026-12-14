@@ -21,7 +21,7 @@ public sealed class DiaryApi
     public bool UpsertJson(string entryJson)
     {
         var entry = JsonSerializer.Deserialize(entryJson, DiaryJson.Default.DiaryEntry);
-        return entry is not null && Service().Upsert(entry);
+        return entry is not null && Service().Upsert(EntryRules.CleanExtras(entry));
     }
 
     public bool Delete(long id) => Service().Delete(id);

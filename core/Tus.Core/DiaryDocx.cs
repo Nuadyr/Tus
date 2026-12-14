@@ -17,10 +17,25 @@ public static class DiaryDocx
     private const string Title = "Tus thought diary";
     private const string Caption = "Thought diary entries";
     private const string Description =
-        "One row per diary entry, oldest first: date, situation, automatic thoughts and belief, feelings and intensity, response.";
+        "One row per diary entry, oldest first: date, situation, automatic thoughts and belief, feelings and intensity, response, brain activity, physical reactions and what happened before the trigger.";
 
     // Column widths in twips (1/20 pt). They add up to the width of landscape A4 inside 0.5 inch margins.
-    private static readonly int[] Widths = [1500, 2800, 3200, 1200, 2400, 1200, 3098];
+    private static readonly int[] Widths = [1250, 1800, 2000, 1100, 1450, 1100, 1800, 1250, 1600, 2048];
+
+    // The CSV has a separate column for "other" physical reactions; the Word table folds them into the one cell.
+    private static readonly string[] Headers =
+    [
+        CsvColumns.Date,
+        CsvColumns.Situation,
+        CsvColumns.Thoughts,
+        CsvColumns.Belief,
+        CsvColumns.Feelings,
+        CsvColumns.Intensity,
+        CsvColumns.Response,
+        CsvColumns.BrainActivity,
+        CsvColumns.PhysicalReactions,
+        CsvColumns.BeforeTrigger,
+    ];
 
     public static byte[] Build(IEnumerable<DiaryEntry> entries, int fallbackOffsetMinutes, DateTimeOffset created)
     {
@@ -52,7 +67,7 @@ public static class DiaryDocx
 
         sb.Append("</w:tblGrid>");
 
-        AppendRow(sb, CsvColumns.All.Take(Widths.Length).ToArray(), header: true);
+        AppendRow(sb, Headers, header: true);
         foreach (var e in DiaryExporter.Oldest(entries))
         {
             AppendRow(
@@ -65,6 +80,9 @@ public static class DiaryDocx
                     e.Feelings,
                     e.IntensityPct.ToString(CultureInfo.InvariantCulture),
                     e.Response,
+                    ChoiceList.Labels(e.BrainAreas, BrainAreaCatalogue.All, "; "),
+                    EntryRules.PhysicalSummary(e, "; ", "\n", "Other: "),
+                    e.BeforeTrigger ?? "",
                 ],
                 header: false);
         }

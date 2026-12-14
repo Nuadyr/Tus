@@ -16,6 +16,14 @@ data class DiaryEntry(
     val intensityPct: Int = DEFAULT_PCT,
     val response: String = "",
     val utcOffsetMinutes: Int? = null,
+    /** [BrainArea] ids: where in the head the writer felt the most physical activity. */
+    val brainAreas: List<String> = emptyList(),
+    /** [PhysicalReaction] ids. */
+    val physicalReactions: List<String> = emptyList(),
+    /** Any other physical reaction, in the writer's words. */
+    val physicalOther: String = "",
+    /** The half hour before the trigger: feelings, actions and events. */
+    val beforeTrigger: String = "",
 )
 
 /** One day of the weekly report; [emotion] is null when there was no check-in that day. */
