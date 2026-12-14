@@ -51,18 +51,14 @@ internal class ConnectivitySpot(
     val name: String,
     val stronger: Boolean,
     val inside: Boolean,
-    private val x: Float,
-    private val y: Float,
-    private val z: Float,
-    private val nx: Float,
-    private val ny: Float,
-    private val nz: Float,
+    private val position: Triple<Float, Float, Float>,
+    private val normal: Triple<Float, Float, Float>,
 ) {
     /** Model-space x, y, z of this spot on the hemisphere at [side] (-1 left, +1 right). */
-    fun at(side: Float): Triple<Float, Float, Float> = Triple(side * x, y, z)
+    fun at(side: Float): Triple<Float, Float, Float> = position.copy(first = side * position.first)
 
     /** The outward direction at [at], used to tell whether it faces the camera. */
-    fun outward(side: Float): Triple<Float, Float, Float> = Triple(side * nx, ny, nz)
+    fun outward(side: Float): Triple<Float, Float, Float> = normal.copy(first = side * normal.first)
 }
 
 /** A spot on the outside of the cerebrum, given by a direction from its centre (x outward, y up, z to the front). */
@@ -81,17 +77,9 @@ private fun surface(
     val gx = ux / HALF_WIDTH
     val gy = uy / HALF_HEIGHT
     val glen = sqrt(gx * gx + gy * gy + uz * uz)
-    return ConnectivitySpot(
-        name = name,
-        stronger = stronger,
-        inside = false,
-        x = (MIDDLE_GAP + HALF_WIDTH * ux) * SKIN,
-        y = height * SKIN,
-        z = uz * SKIN,
-        nx = gx / glen,
-        ny = gy / glen,
-        nz = uz / glen,
-    )
+    val position = Triple((MIDDLE_GAP + HALF_WIDTH * ux) * SKIN, height * SKIN, uz * SKIN)
+    val normal = Triple(gx / glen, gy / glen, uz / glen)
+    return ConnectivitySpot(name, stronger, inside = false, position = position, normal = normal)
 }
 
 /** A spot inside the brain, at model position ([x] outward from the middle, [y], [z]); drawn as a ring. */
@@ -106,12 +94,8 @@ private fun inside(
         name = name,
         stronger = stronger,
         inside = true,
-        x = x,
-        y = y,
-        z = z,
-        nx = 0f,
-        ny = 0f,
-        nz = 0f,
+        position = Triple(x, y, z),
+        normal = Triple(0f, 0f, 0f),
     )
 
 /** The network the connections were measured from. */
