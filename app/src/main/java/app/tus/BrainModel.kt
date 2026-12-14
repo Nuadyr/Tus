@@ -218,7 +218,7 @@ private fun lobeAt(
 }
 
 /** The region of a lobe at height [y] and front-to-back [z]. Boundaries are approximations on a smooth model. */
-private fun regionAt(
+internal fun regionAt(
     lobe: BrainArea,
     y: Float,
     z: Float,
@@ -431,22 +431,19 @@ internal class BrainLook(
     val background: Color,
     val accent: Color,
     val filler: Color,
-    /** One neutral colour, with no chosen or focus highlight; taps still resolve to areas. */
-    val plain: Boolean = false,
 ) {
     /** The flat colour of each area, indexed by ordinal. */
     fun palette(): Array<Color> =
         Array(areaCount) { i ->
-            if (plain) return@Array surfaceColour(BrainArea.DEEP)
             val area = BrainArea.entries[i]
             val base = if (area in selected) accent else surfaceColour(area)
             if (area == focus) lerp(base, Color.White, 0.2f) else base
         }
 }
 
-private const val PERSPECTIVE = 0.12f
-private const val VIEW_EXTENT = 1.25f
-private const val AMBIENT = 0.45f
+internal const val PERSPECTIVE = 0.12f
+internal const val VIEW_EXTENT = 1.25f
+internal const val AMBIENT = 0.45f
 private const val SHADE_RANGE = 1f - AMBIENT
 private const val RELIEF = 0.05f
 private const val DIM = 0.6f
@@ -456,9 +453,9 @@ private const val FACET_BITS = 24
 private const val FACET_MASK = 0xFFFFFFL
 
 // Light comes from the upper left, in front of the camera: (-0.35, 0.45, -0.82), scaled to length 1.
-private const val LIGHT_X = -0.3504f
-private const val LIGHT_Y = 0.4506f
-private const val LIGHT_Z = -0.8211f
+internal const val LIGHT_X = -0.3504f
+internal const val LIGHT_Y = 0.4506f
+internal const val LIGHT_Z = -0.8211f
 
 private val seam = Stroke(width = 1.2f)
 
@@ -499,13 +496,13 @@ internal class BrainRenderer(
         place(scope.size.width, scope.size.height, view, zoom)
         sortFacets()
         val palette = look.palette()
-        val focusIndex = look.focus?.takeUnless { look.plain }?.ordinal ?: NO_AREA
+        val focusIndex = look.focus?.ordinal ?: NO_AREA
         for (k in 0 until drawn) {
             val f = order[k]
             val idx = mesh.areaIndex[f]
             val base = if (idx == NO_AREA) look.filler else palette[idx]
             val shaded = shade(base, f)
-            val dim = focusIndex != NO_AREA && idx != focusIndex
+            val dim = look.focus != null && idx != focusIndex
             val colour = if (dim) lerp(shaded, look.background, DIM) else shaded
             outline(f)
             scope.drawPath(path, colour)
@@ -513,23 +510,13 @@ internal class BrainRenderer(
         }
     }
 
-    /**
-     * The area under [point] on screen, or null if the point is empty or on the groove between the hemispheres.
-     * With [fine], a lobe is narrowed to the region within it.
-     */
-    fun hit(
-        point: Offset,
-        fine: Boolean = false,
-    ): BrainArea? {
+    /** The area under [point] on screen, or null if the point is empty or on the groove between the hemispheres. */
+    fun hit(point: Offset): BrainArea? {
         for (k in drawn - 1 downTo 0) {
             val f = order[k]
             if (covers(f, point.x, point.y)) {
                 val idx = mesh.areaIndex[f]
-                return when {
-                    idx == NO_AREA -> null
-                    fine -> regionAt(BrainArea.entries[idx], mesh.centre[f * 3 + 1], mesh.centre[f * 3 + 2])
-                    else -> BrainArea.entries[idx]
-                }
+                return if (idx == NO_AREA) null else BrainArea.entries[idx]
             }
         }
         return null

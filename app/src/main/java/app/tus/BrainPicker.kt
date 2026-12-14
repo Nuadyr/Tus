@@ -62,7 +62,8 @@ private const val MAX_ZOOM = 3f
 private const val TURN_PER_PIXEL = 0.008f
 private const val ACCENT = 0xFFE53935L
 private const val ACCENT_DEEP = 0xFFB71C1CL
-private const val FILLER = 0xFF565660L
+internal const val GROOVE_COLOUR = 0xFF565660L
+internal const val PLAIN_COLOUR = 0xFF8A8A92L
 private const val PILL = 0x99000000L
 private const val GLOW_ALPHA = 0.75f
 private const val GLOW_RADIUS = 0.3f
@@ -287,13 +288,11 @@ private fun BrainPanel(
             focus = focused,
             background = scheme.surfaceVariant,
             accent = Color(ACCENT),
-            filler = Color(FILLER),
-            plain = plain,
+            filler = Color(GROOVE_COLOUR),
         )
     val latestPick by rememberUpdatedState(onPick)
-    val fine by rememberUpdatedState(plain)
 
-    Canvas(
+    val panel =
         Modifier
             .fillMaxWidth()
             .height(PanelHeight)
@@ -306,18 +305,23 @@ private fun BrainPanel(
                     camera.drag(pan.x, pan.y)
                     camera.pinch(gestureZoom)
                 }
-            }.pointerInput(Unit) {
-                detectTapGestures { tap -> renderer.hit(tap, fine)?.let { latestPick(it) } }
             }.semantics {
-                contentDescription =
-                    "Interactive 3D brain. Tap an area to choose it."
-            },
+                contentDescription = "Interactive 3D brain. Tap an area to choose it."
+            }
+
+    if (plain) {
+        GpuBrain(mesh, camera::view, { camera.zoom }, scheme.surfaceVariant, { latestPick(it) }, panel)
+        return
+    }
+
+    Canvas(
+        panel.pointerInput(Unit) {
+            detectTapGestures { tap -> renderer.hit(tap)?.let { latestPick(it) } }
+        },
     ) {
         renderer.render(this, look, camera.view(), camera.zoom)
-        if (!plain) {
-            if (BrainArea.DEEP in look.selected) drawDeepGlow(renderer, look.accent)
-            drawAreaLabels(renderer, labels, look)
-        }
+        if (BrainArea.DEEP in look.selected) drawDeepGlow(renderer, look.accent)
+        drawAreaLabels(renderer, labels, look)
     }
 }
 

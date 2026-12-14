@@ -22,15 +22,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,7 +71,7 @@ fun DiaryApp(vm: DiaryViewModel = viewModel()) {
 
     val id = editingId
     when {
-        id != null ->
+        id != null -> {
             EntryEditorScreen(
                 existing = vm.entries.firstOrNull { it.id == id },
                 snackbar = snackbar,
@@ -80,7 +84,9 @@ fun DiaryApp(vm: DiaryViewModel = viewModel()) {
                 },
                 onClose = { editingId = null },
             )
-        vm.needsCheckIn || checkInOpen ->
+        }
+
+        vm.needsCheckIn || checkInOpen -> {
             CheckInScreen(
                 existing = vm.week?.days?.lastOrNull(),
                 snackbar = snackbar,
@@ -93,7 +99,9 @@ fun DiaryApp(vm: DiaryViewModel = viewModel()) {
                     checkInOpen = false
                 },
             )
-        else ->
+        }
+
+        else -> {
             EntryListScreen(
                 entries = vm.entries,
                 week = vm.week,
@@ -105,8 +113,14 @@ fun DiaryApp(vm: DiaryViewModel = viewModel()) {
                 onShareText = {
                     val text = NativeCore.exportText(utcOffsetMinutesAt())
                     when {
-                        text == null -> notify("Couldn't build the text export. Try again.")
-                        text.length > MAX_SHARE_TEXT_CHARS -> notify("Too long to share as text. Use Export as CSV.")
+                        text == null -> {
+                            notify("Couldn't build the text export. Try again.")
+                        }
+
+                        text.length > MAX_SHARE_TEXT_CHARS -> {
+                            notify("Too long to share as text. Use Export as CSV.")
+                        }
+
                         else -> {
                             val subject =
                                 context.getString(
@@ -124,6 +138,7 @@ fun DiaryApp(vm: DiaryViewModel = viewModel()) {
                     }
                 },
             )
+        }
     }
 }
 
@@ -329,6 +344,7 @@ private fun EntryEditorScreen(
     var physicalOther by rememberSaveable(key) { mutableStateOf(existing?.physicalOther ?: "") }
     var beforeTrigger by rememberSaveable(key) { mutableStateOf(existing?.beforeTrigger ?: "") }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var step by rememberSaveable(key) { mutableStateOf(EntryStep.Situation) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
 
     val dirty =
@@ -351,7 +367,30 @@ private fun EntryEditorScreen(
         if (dirty) confirmDiscard = true else onClose()
     }
 
-    BackHandler { attemptClose() }
+    fun save() {
+        val now = System.currentTimeMillis()
+        onSave(
+            DiaryEntry(
+                id = existing?.id ?: now,
+                createdAt = existing?.createdAt ?: now,
+                situation = situation.trim(),
+                thoughts = thoughts.trim(),
+                beliefPct = belief,
+                feelings = feelings.trim(),
+                intensityPct = intensity,
+                response = response.trim(),
+                utcOffsetMinutes = existing?.utcOffsetMinutes ?: utcOffsetMinutesAt(now),
+                brainAreas = brainAreas,
+                physicalReactions = reactions,
+                physicalOther = physicalOther.trim(),
+                beforeTrigger = beforeTrigger.trim(),
+            ),
+        )
+    }
+
+    BackHandler {
+        if (step == EntryStep.entries.first()) attemptClose() else step = EntryStep.entries[step.ordinal - 1]
+    }
 
     Scaffold(
         topBar = {
@@ -362,97 +401,118 @@ private fun EntryEditorScreen(
                     if (existing != null) {
                         TusBarIconButton(R.drawable.tus_ic_delete, "Delete entry") { confirmDelete = true }
                     }
-                    TusBarTextButton(
-                        text = "Save",
-                        enabled = canSave,
-                        onClick = {
-                            val now = System.currentTimeMillis()
-                            onSave(
-                                DiaryEntry(
-                                    id = existing?.id ?: now,
-                                    createdAt = existing?.createdAt ?: now,
-                                    situation = situation.trim(),
-                                    thoughts = thoughts.trim(),
-                                    beliefPct = belief,
-                                    feelings = feelings.trim(),
-                                    intensityPct = intensity,
-                                    response = response.trim(),
-                                    utcOffsetMinutes = existing?.utcOffsetMinutes ?: utcOffsetMinutesAt(now),
-                                    brainAreas = brainAreas,
-                                    physicalReactions = reactions,
-                                    physicalOther = physicalOther.trim(),
-                                    beforeTrigger = beforeTrigger.trim(),
-                                ),
-                            )
-                        },
-                    )
+                    if (existing != null) {
+                        TusBarTextButton(text = "Save", enabled = canSave, onClick = { save() })
+                    }
                 },
             )
         },
         snackbarHost = { TusSnackbarHost(snackbar) },
     ) { inner ->
         Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(inner)
-                    .consumeWindowInsets(inner)
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
+            Modifier
+                .fillMaxSize()
+                .padding(inner)
+                .consumeWindowInsets(inner)
+                .imePadding()
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (existing != null) {
-                Text(
-                    formatDate(existing.createdAt),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            StepProgress(step)
+            key(step) {
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    when (step) {
+                        EntryStep.Situation -> {
+                            TusTextField(
+                                label = "Situation / trigger",
+                                hint = "What happened? Where were you? Who were you with?",
+                                value = situation,
+                                onChange = { situation = it },
+                            )
+                        }
+
+                        EntryStep.Thoughts -> {
+                            TusTextField(
+                                label = "Automatic thought(s)",
+                                hint = "What thoughts about the situation popped into your head?",
+                                value = thoughts,
+                                onChange = { thoughts = it },
+                            )
+                        }
+
+                        EntryStep.Belief -> {
+                            TusSlider("How much do you believe the thoughts?", belief) { belief = it }
+                        }
+
+                        EntryStep.Feelings -> {
+                            TusTextField(
+                                label = "Feelings",
+                                hint = "Describe your feelings (e.g. sad, low, frustrated, worried)",
+                                value = feelings,
+                                onChange = { feelings = it },
+                            )
+                        }
+
+                        EntryStep.Intensity -> {
+                            TusSlider("Feeling intensity", intensity) { intensity = it }
+                        }
+
+                        EntryStep.Response -> {
+                            TusTextField(
+                                label = "Response",
+                                hint =
+                                    "What did you find yourself doing in response " +
+                                        "(e.g. further self-criticism, ruminating, being snappy, withdrawing)?",
+                                value = response,
+                                onChange = { response = it },
+                            )
+                        }
+
+                        EntryStep.Brain -> {
+                            BrainPicker(
+                                selected = brainAreas,
+                                onToggle = { id, ticked -> brainAreas = brainAreas.toggled(id, ticked) },
+                                onClear = { brainAreas = emptyList() },
+                            )
+                        }
+
+                        EntryStep.Reactions -> {
+                            TusCheckGroup(
+                                title = "Physical reactions",
+                                hint = "What did you notice in your body at the time? Tick any that apply.",
+                                options = PhysicalReaction.entries,
+                                selected = reactions,
+                                onToggle = { id, ticked -> reactions = reactions.toggled(id, ticked) },
+                            )
+                        }
+
+                        EntryStep.OtherReactions -> {
+                            TusTextField(
+                                label = "Other physical reactions",
+                                hint = "Anything else you noticed in your body",
+                                value = physicalOther,
+                                onChange = { physicalOther = it },
+                                minLines = OTHER_FIELD_MIN_LINES,
+                            )
+                        }
+
+                        EntryStep.Before -> {
+                            TusTextField(
+                                label = "Before the trigger (previous 30 minutes)",
+                                hint =
+                                    "In the half hour before: how were you feeling, what were you doing, " +
+                                        "what happened?",
+                                value = beforeTrigger,
+                                onChange = { beforeTrigger = it },
+                            )
+                        }
+                    }
+                }
             }
-
-            TusTextField(
-                label = "Situation / trigger",
-                hint = "What happened? Where were you? Who were you with?",
-                value = situation,
-                onChange = { situation = it },
-            )
-
-            TusTextField(
-                label = "Automatic thought(s)",
-                hint = "What thoughts about the situation popped into your head?",
-                value = thoughts,
-                onChange = { thoughts = it },
-            )
-            TusSlider("How much do you believe the thoughts?", belief) { belief = it }
-
-            TusTextField(
-                label = "Feelings",
-                hint = "Describe your feelings (e.g. sad, low, frustrated, worried)",
-                value = feelings,
-                onChange = { feelings = it },
-            )
-            TusSlider("Feeling intensity", intensity) { intensity = it }
-
-            TusTextField(
-                label = "Response",
-                hint =
-                    "What did you find yourself doing in response " +
-                        "(e.g. further self-criticism, ruminating, being snappy, withdrawing)?",
-                value = response,
-                onChange = { response = it },
-            )
-
-            MoreAboutMoment(
-                brainAreas = brainAreas,
-                onBrainAreaToggle = { id, ticked -> brainAreas = brainAreas.toggled(id, ticked) },
-                onBrainAreasClear = { brainAreas = emptyList() },
-                reactions = reactions,
-                onReactionToggle = { id, ticked -> reactions = reactions.toggled(id, ticked) },
-                physicalOther = physicalOther,
-                onPhysicalOtherChange = { physicalOther = it },
-                beforeTrigger = beforeTrigger,
-                onBeforeTriggerChange = { beforeTrigger = it },
-            )
+            StepButtons(step, canSave, onStep = { step = it }, onSave = { save() })
         }
     }
 
@@ -483,58 +543,50 @@ private fun List<String>.toggled(
     ticked: Boolean,
 ): List<String> = if (ticked) (this - id) + id else this - id
 
-/** The optional extras under the four worksheet fields: brain activity, body reactions and the lead-up. */
+/** The questions of a record, in the order they are asked. */
+private enum class EntryStep {
+    Situation,
+    Thoughts,
+    Belief,
+    Feelings,
+    Intensity,
+    Response,
+    Brain,
+    Reactions,
+    OtherReactions,
+    Before,
+}
+
 @Composable
-private fun MoreAboutMoment(
-    brainAreas: List<String>,
-    onBrainAreaToggle: (String, Boolean) -> Unit,
-    onBrainAreasClear: () -> Unit,
-    reactions: List<String>,
-    onReactionToggle: (String, Boolean) -> Unit,
-    physicalOther: String,
-    onPhysicalOtherChange: (String) -> Unit,
-    beforeTrigger: String,
-    onBeforeTriggerChange: (String) -> Unit,
+private fun StepProgress(step: EntryStep) {
+    val number = step.ordinal + 1
+    val total = EntryStep.entries.size
+    Text(
+        "Question $number of $total",
+        style = MaterialTheme.typography.labelLarge,
+        color = LocalTusColors.current.heading,
+        modifier = Modifier.semantics { heading() },
+    )
+    LinearProgressIndicator(progress = { number.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+}
+
+/** Every question can be left blank; the last one saves. */
+@Composable
+private fun StepButtons(
+    step: EntryStep,
+    canSave: Boolean,
+    onStep: (EntryStep) -> Unit,
+    onSave: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            "More about this moment",
-            style = MaterialTheme.typography.titleMedium,
-            color = LocalTusColors.current.heading,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
-            "All optional. Add whatever you noticed.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(
+            enabled = step.ordinal > 0,
+            onClick = { onStep(EntryStep.entries[step.ordinal - 1]) },
+        ) { Text("Previous") }
+        val last = step == EntryStep.entries.last()
+        Button(
+            enabled = !last || canSave,
+            onClick = { if (last) onSave() else onStep(EntryStep.entries[step.ordinal + 1]) },
+        ) { Text(if (last) "Save" else "Next") }
     }
-
-    BrainPicker(
-        selected = brainAreas,
-        onToggle = onBrainAreaToggle,
-        onClear = onBrainAreasClear,
-    )
-
-    TusCheckGroup(
-        title = "Physical reactions",
-        hint = "What did you notice in your body at the time? Tick any that apply.",
-        options = PhysicalReaction.entries,
-        selected = reactions,
-        onToggle = onReactionToggle,
-    )
-    TusTextField(
-        label = "Other physical reactions",
-        hint = "Anything else you noticed in your body",
-        value = physicalOther,
-        onChange = onPhysicalOtherChange,
-        minLines = OTHER_FIELD_MIN_LINES,
-    )
-
-    TusTextField(
-        label = "Before the trigger (previous 30 minutes)",
-        hint = "In the half hour before: how were you feeling, what were you doing, what happened?",
-        value = beforeTrigger,
-        onChange = onBeforeTriggerChange,
-    )
 }
