@@ -1,5 +1,5 @@
 // Viewing angles, easing and colours for the 3D brain are tuned by eye, so they are plain numbers here.
-@file:Suppress("MagicNumber")
+@file:Suppress("MagicNumber", "TooManyFunctions")
 
 package app.tus
 
