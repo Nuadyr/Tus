@@ -179,6 +179,8 @@ fun BrainPicker(
     val chosen = remember(selected) { BrainArea.entries.filter { it.id in selected } }
     val focused = camera.focus?.takeIf { it in chosen }
     var variant by remember { mutableStateOf(BrainVariant.Typical) }
+    var seed by remember { mutableStateOf(SeedNetwork.DefaultMode) }
+    val overlay = if (variant == BrainVariant.Adhd) seed.spots else emptyList()
     val mesh = remember(variant) { brainMeshFor(variant) }
 
     val pick by rememberUpdatedState<(BrainArea) -> Unit> { area ->
@@ -222,12 +224,14 @@ fun BrainPicker(
             color = scheme.onSurfaceVariant,
         )
 
-        BrainPanel(mesh, camera, chosen, focused) { pick(it) }
+        BrainPanel(mesh, overlay, camera, chosen, focused) { pick(it) }
 
         BrainVariantChip(variant == BrainVariant.Adhd) {
             variant = if (it) BrainVariant.Adhd else BrainVariant.Typical
             camera.focus = null
         }
+
+        if (variant == BrainVariant.Adhd) ConnectivityControls(seed) { seed = it }
 
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -270,6 +274,7 @@ fun BrainPicker(
 @Composable
 private fun BrainPanel(
     mesh: BrainMesh,
+    overlay: List<ConnectivitySpot>,
     camera: BrainCamera,
     chosen: List<BrainArea>,
     focused: BrainArea?,
@@ -313,6 +318,7 @@ private fun BrainPanel(
         renderer.render(this, look, camera.view(), camera.zoom)
         if (BrainArea.DEEP in look.selected) drawDeepGlow(renderer, look.accent)
         drawAreaLabels(renderer, labels, look)
+        drawConnectivity(renderer, overlay)
     }
 }
 
@@ -410,7 +416,7 @@ private fun ViewChip(
 /** Which brain the model shows. More variants can be added here later. */
 private enum class BrainVariant { Typical, Adhd }
 
-/** The mesh for a variant. The ADHD variant uses the same mesh until it has a model of its own. */
+/** The mesh for a variant. Both use the same shape; the ADHD variant adds a connectivity overlay on top of it. */
 private fun brainMeshFor(variant: BrainVariant): BrainMesh =
     when (variant) {
         BrainVariant.Typical -> brainMesh

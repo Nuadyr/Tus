@@ -484,6 +484,17 @@ internal class BrainRenderer(
         return Offset(x / 4f, y / 4f)
     }
 
+    /** Whether a surface pointing along ([nx], [ny], [nz]) faces the camera by more than [margin], as last drawn. */
+    fun faces(
+        nx: Float,
+        ny: Float,
+        nz: Float,
+        margin: Float,
+    ): Boolean {
+        val z1 = -sinYaw * nx + cosYaw * nz
+        return -sinPitch * ny + cosPitch * z1 < -margin
+    }
+
     /** Where the model-space point ([x], [y], [z]) lands on screen with the view as last drawn. */
     fun screenOf(
         x: Float,
