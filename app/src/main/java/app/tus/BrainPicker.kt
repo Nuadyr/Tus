@@ -33,7 +33,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -166,9 +165,8 @@ private fun labelLayouts(
  * Where did you feel the most physical activity? A 3D brain drawn in the app: drag to turn it, pinch to zoom, tap an
  * area to choose it. The tapped area turns to face you and the rest fade back, so your attention stays on it; tap it
  * again to remove it. The brain is split into the lobes of each half, the cerebellum of each half and the brainstem;
- * the deep centre is a button because it cannot be seen from outside. Everything on the model is also available as a
- * plain list, which is what keyboards and screen readers use. [selected] holds [BrainArea] ids, including any broad
- * head areas (front, top, ...) saved by earlier versions, which are listed so they can be removed.
+ * the deep centre is a button because it cannot be seen from outside. [selected] holds [BrainArea] ids, including any
+ * broad head areas (front, top, ...) saved by earlier versions, which are listed so they can be removed.
  */
 @Composable
 fun BrainPicker(
@@ -180,7 +178,6 @@ fun BrainPicker(
     val camera = remember { BrainCamera() }
     val chosen = remember(selected) { BrainArea.entries.filter { it.id in selected } }
     val focused = camera.focus?.takeIf { it in chosen }
-    var showList by rememberSaveable { mutableStateOf(false) }
 
     val pick by rememberUpdatedState<(BrainArea) -> Unit> { area ->
         if (area in chosen && focused == area) {
@@ -259,19 +256,6 @@ fun BrainPicker(
         }
 
         ChosenList(chosen) { onToggle(it.id, false) }
-
-        TextButton(onClick = { showList = !showList }) {
-            Text(if (showList) "Hide the list" else "Choose from a list instead")
-        }
-        if (showList) {
-            TusCheckGroup(
-                title = "Brain areas",
-                hint = "The same areas as on the model. Left and right are your own.",
-                options = BrainArea.entries.filter { !it.legacy },
-                selected = selected,
-                onToggle = onToggle,
-            )
-        }
     }
 }
 
@@ -315,7 +299,7 @@ private fun BrainPanel(
                 detectTapGestures { tap -> renderer.hit(tap)?.let { latestPick(it) } }
             }.semantics {
                 contentDescription =
-                    "Interactive 3D brain. For the same choices as a list, use the Choose from a list button below."
+                    "Interactive 3D brain. Tap an area to choose it."
             },
     ) {
         renderer.render(this, look, camera.view(), camera.zoom)
