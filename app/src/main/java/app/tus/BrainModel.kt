@@ -217,6 +217,57 @@ private fun lobeAt(
     }
 }
 
+/** The region of a lobe at height [y] and front-to-back [z]. Boundaries are approximations on a smooth model. */
+private fun regionAt(
+    lobe: BrainArea,
+    y: Float,
+    z: Float,
+): BrainArea {
+    val uy = if (y < 0f) y / (0.70f * 0.60f) else y / 0.70f
+    val name =
+        when (lobe.name.substringBefore('_')) {
+            "FRONTAL" -> frontalRegion(uy, z)
+            "PARIETAL" -> parietalRegion(uy, z)
+            "TEMPORAL" -> temporalRegion(fissureY(z) - uy)
+            "OCCIPITAL" -> if (uy >= 0f) "UPPER" else "LOWER"
+            else -> return lobe
+        }
+    return BrainArea.valueOf("${name}_${lobe.name}")
+}
+
+private fun frontalRegion(
+    uy: Float,
+    uz: Float,
+): String =
+    when {
+        uy < -0.15f -> "ORBITOFRONTAL"
+        uz < 0.35f - 0.30f * uy -> "PRECENTRAL"
+        uy > 0.65f -> "SUPERIOR"
+        uy > 0.25f -> "MIDDLE"
+        else -> "INFERIOR"
+    }
+
+private fun parietalRegion(
+    uy: Float,
+    uz: Float,
+): String {
+    val behindSulcus = 0.15f - 0.30f * uy - uz
+    return when {
+        behindSulcus < 0.20f -> "POSTCENTRAL"
+        uy > 0.60f -> "SUPERIOR"
+        behindSulcus < 0.40f -> "SUPRAMARGINAL"
+        else -> "ANGULAR"
+    }
+}
+
+/** [depth] is how far below the lateral fissure the point is. */
+private fun temporalRegion(depth: Float): String =
+    when {
+        depth < 0.35f -> "SUPERIOR"
+        depth < 0.70f -> "MIDDLE"
+        else -> "INFERIOR"
+    }
+
 private fun cerebrumArea(
     lobe: Lobe,
     left: Boolean,
@@ -380,10 +431,13 @@ internal class BrainLook(
     val background: Color,
     val accent: Color,
     val filler: Color,
+    /** One neutral colour, with no chosen or focus highlight; taps still resolve to areas. */
+    val plain: Boolean = false,
 ) {
     /** The flat colour of each area, indexed by ordinal. */
     fun palette(): Array<Color> =
         Array(areaCount) { i ->
+            if (plain) return@Array surfaceColour(BrainArea.DEEP)
             val area = BrainArea.entries[i]
             val base = if (area in selected) accent else surfaceColour(area)
             if (area == focus) lerp(base, Color.White, 0.2f) else base
@@ -445,13 +499,13 @@ internal class BrainRenderer(
         place(scope.size.width, scope.size.height, view, zoom)
         sortFacets()
         val palette = look.palette()
-        val focusIndex = look.focus?.ordinal ?: NO_AREA
+        val focusIndex = look.focus?.takeUnless { look.plain }?.ordinal ?: NO_AREA
         for (k in 0 until drawn) {
             val f = order[k]
             val idx = mesh.areaIndex[f]
             val base = if (idx == NO_AREA) look.filler else palette[idx]
             val shaded = shade(base, f)
-            val dim = look.focus != null && idx != focusIndex
+            val dim = focusIndex != NO_AREA && idx != focusIndex
             val colour = if (dim) lerp(shaded, look.background, DIM) else shaded
             outline(f)
             scope.drawPath(path, colour)
@@ -459,13 +513,23 @@ internal class BrainRenderer(
         }
     }
 
-    /** The area under [point] on screen, or null if the point is empty or on the groove between the hemispheres. */
-    fun hit(point: Offset): BrainArea? {
+    /**
+     * The area under [point] on screen, or null if the point is empty or on the groove between the hemispheres.
+     * With [fine], a lobe is narrowed to the region within it.
+     */
+    fun hit(
+        point: Offset,
+        fine: Boolean = false,
+    ): BrainArea? {
         for (k in drawn - 1 downTo 0) {
             val f = order[k]
             if (covers(f, point.x, point.y)) {
                 val idx = mesh.areaIndex[f]
-                return if (idx == NO_AREA) null else BrainArea.entries[idx]
+                return when {
+                    idx == NO_AREA -> null
+                    fine -> regionAt(BrainArea.entries[idx], mesh.centre[f * 3 + 1], mesh.centre[f * 3 + 2])
+                    else -> BrainArea.entries[idx]
+                }
             }
         }
         return null

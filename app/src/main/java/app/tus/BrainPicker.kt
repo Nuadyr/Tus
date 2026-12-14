@@ -179,8 +179,6 @@ fun BrainPicker(
     val chosen = remember(selected) { BrainArea.entries.filter { it.id in selected } }
     val focused = camera.focus?.takeIf { it in chosen }
     var variant by remember { mutableStateOf(BrainVariant.Typical) }
-    var seed by remember { mutableStateOf(SeedNetwork.DefaultMode) }
-    val overlay = if (variant == BrainVariant.Adhd) seed.spots else emptyList()
     val mesh = remember(variant) { brainMeshFor(variant) }
 
     val pick by rememberUpdatedState<(BrainArea) -> Unit> { area ->
@@ -224,14 +222,12 @@ fun BrainPicker(
             color = scheme.onSurfaceVariant,
         )
 
-        BrainPanel(mesh, overlay, camera, chosen, focused) { pick(it) }
+        BrainPanel(mesh, variant == BrainVariant.Adhd, camera, chosen, focused) { pick(it) }
 
         BrainVariantChip(variant == BrainVariant.Adhd) {
             variant = if (it) BrainVariant.Adhd else BrainVariant.Typical
             camera.focus = null
         }
-
-        if (variant == BrainVariant.Adhd) ConnectivityControls(seed) { seed = it }
 
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -274,7 +270,7 @@ fun BrainPicker(
 @Composable
 private fun BrainPanel(
     mesh: BrainMesh,
-    overlay: List<ConnectivitySpot>,
+    plain: Boolean,
     camera: BrainCamera,
     chosen: List<BrainArea>,
     focused: BrainArea?,
@@ -292,8 +288,10 @@ private fun BrainPanel(
             background = scheme.surfaceVariant,
             accent = Color(ACCENT),
             filler = Color(FILLER),
+            plain = plain,
         )
     val latestPick by rememberUpdatedState(onPick)
+    val fine by rememberUpdatedState(plain)
 
     Canvas(
         Modifier
@@ -309,16 +307,17 @@ private fun BrainPanel(
                     camera.pinch(gestureZoom)
                 }
             }.pointerInput(Unit) {
-                detectTapGestures { tap -> renderer.hit(tap)?.let { latestPick(it) } }
+                detectTapGestures { tap -> renderer.hit(tap, fine)?.let { latestPick(it) } }
             }.semantics {
                 contentDescription =
                     "Interactive 3D brain. Tap an area to choose it."
             },
     ) {
         renderer.render(this, look, camera.view(), camera.zoom)
-        if (BrainArea.DEEP in look.selected) drawDeepGlow(renderer, look.accent)
-        drawAreaLabels(renderer, labels, look)
-        drawConnectivity(renderer, overlay)
+        if (!plain) {
+            if (BrainArea.DEEP in look.selected) drawDeepGlow(renderer, look.accent)
+            drawAreaLabels(renderer, labels, look)
+        }
     }
 }
 
@@ -416,7 +415,7 @@ private fun ViewChip(
 /** Which brain the model shows. More variants can be added here later. */
 private enum class BrainVariant { Typical, Adhd }
 
-/** The mesh for a variant. Both use the same shape; the ADHD variant adds a connectivity overlay on top of it. */
+/** The mesh for a variant. Both use the same shape; the ADHD variant draws it without area colours or labels. */
 private fun brainMeshFor(variant: BrainVariant): BrainMesh =
     when (variant) {
         BrainVariant.Typical -> brainMesh
