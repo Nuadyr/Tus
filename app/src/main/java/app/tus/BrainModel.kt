@@ -273,7 +273,11 @@ private fun MeshBuilder.addHalf(
             val p = base + i * stride + j
             val uy = sin(pi * (i + 0.5f) / rows) * cos(pi * (j + 0.5f) / cols)
             val uz = cos(pi * (i + 0.5f) / rows)
-            val texture = if (s.cerebrum) sin(18f * uy + 9f * uz) else if (i % 2 == 0) 1f else -1f
+            val texture = when {
+                s.cerebrum -> sin(18f * uy + 9f * uz)
+                i % 2 == 0 -> 1f
+                else -> -1f
+            }
             facet(p, p + 1, p + stride + 1, p + stride, areaOf(uy, uz), s.sign * s.cx, s.cy, s.cz, texture)
         }
     }
