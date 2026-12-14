@@ -445,6 +445,7 @@ private fun EntryEditorScreen(
             MoreAboutMoment(
                 brainAreas = brainAreas,
                 onBrainAreaToggle = { id, ticked -> brainAreas = brainAreas.toggled(id, ticked) },
+                onBrainAreasClear = { brainAreas = emptyList() },
                 reactions = reactions,
                 onReactionToggle = { id, ticked -> reactions = reactions.toggled(id, ticked) },
                 physicalOther = physicalOther,
@@ -482,11 +483,12 @@ private fun List<String>.toggled(
     ticked: Boolean,
 ): List<String> = if (ticked) (this - id) + id else this - id
 
-/** The optional extras under the four worksheet fields: where it felt active in the head, the body, and the lead-up. */
+/** The optional extras under the four worksheet fields: brain activity, body reactions and the lead-up. */
 @Composable
 private fun MoreAboutMoment(
     brainAreas: List<String>,
     onBrainAreaToggle: (String, Boolean) -> Unit,
+    onBrainAreasClear: () -> Unit,
     reactions: List<String>,
     onReactionToggle: (String, Boolean) -> Unit,
     physicalOther: String,
@@ -508,14 +510,10 @@ private fun MoreAboutMoment(
         )
     }
 
-    TusCheckGroup(
-        title = "Brain activity",
-        hint =
-            "Where in your head did you feel the most physical activity, such as pressure, tingling, buzzing " +
-                "or heat? Tick any that apply. Left and right are your own left and right.",
-        options = BrainArea.entries,
+    BrainPicker(
         selected = brainAreas,
         onToggle = onBrainAreaToggle,
+        onClear = onBrainAreasClear,
     )
 
     TusCheckGroup(

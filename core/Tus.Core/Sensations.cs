@@ -4,19 +4,34 @@ namespace Tus.Core;
 public readonly record struct Choice(string Id, string Label);
 
 /// <summary>
-/// Where in the head the writer felt the most physical activity. The Kotlin UI has the same list with the same ids
-/// (BrainArea in Sensations.kt); keep the two in step. Left and right are the writer's own left and right.
+/// Where in the head the writer felt the most physical activity: the lobes of each half of the brain, the cerebellum
+/// of each half, the brainstem and the deep centre, as picked on the 3D brain in the app. The Kotlin UI has the same
+/// list with the same ids in the same order (BrainArea in Sensations.kt); keep the two in step. Left and right are
+/// the writer's own left and right. The broad head areas that earlier versions offered (front, top, back, left,
+/// right, base) stay at the end: they are no longer offered, but entries, backups and CSV files that use them are
+/// still read, shown and exported unchanged.
 /// </summary>
 public static class BrainAreaCatalogue
 {
     public static readonly Choice[] All =
     [
+        new("frontal-left", "Left frontal lobe"),
+        new("frontal-right", "Right frontal lobe"),
+        new("parietal-left", "Left parietal lobe"),
+        new("parietal-right", "Right parietal lobe"),
+        new("temporal-left", "Left temporal lobe"),
+        new("temporal-right", "Right temporal lobe"),
+        new("occipital-left", "Left occipital lobe"),
+        new("occipital-right", "Right occipital lobe"),
+        new("cerebellum-left", "Left cerebellum"),
+        new("cerebellum-right", "Right cerebellum"),
+        new("brainstem", "Brainstem"),
+        new("deep", "Deep inside (centre)"),
         new("front", "Front (forehead)"),
         new("top", "Top (crown)"),
         new("back", "Back of head"),
         new("left", "Left side"),
         new("right", "Right side"),
-        new("deep", "Deep inside (centre)"),
         new("base", "Base (where head meets neck)"),
     ];
 }

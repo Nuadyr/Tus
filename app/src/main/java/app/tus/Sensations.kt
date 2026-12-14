@@ -7,20 +7,58 @@ interface Choice {
 }
 
 /**
- * Where in the head the writer felt the most physical activity. Left and right are the writer's own.
- * The C# core has the same list with the same ids (BrainAreaCatalogue); keep the two in step.
+ * Where in the head the writer felt the most physical activity: the lobes of each half of the brain, the cerebellum
+ * of each half, the brainstem and the deep centre. Left and right are the writer's own. [short] is the name drawn on
+ * the 3D brain, [where] says in plain words where to feel for it, and [legacy] marks the broad head areas (front,
+ * top, back, ...) that earlier versions offered: they are still read, shown and exported, but no longer offered.
+ * The C# core has the same list with the same ids and order (BrainAreaCatalogue); keep the two in step.
  */
 enum class BrainArea(
     override val id: String,
     override val label: String,
+    val short: String,
+    val where: String,
+    val legacy: Boolean = false,
 ) : Choice {
-    FRONT("front", "Front (forehead)"),
-    TOP("top", "Top (crown)"),
-    BACK("back", "Back of head"),
-    LEFT("left", "Left side"),
-    RIGHT("right", "Right side"),
-    DEEP("deep", "Deep inside (centre)"),
-    BASE("base", "Base (where head meets neck)"),
+    FRONTAL_LEFT("frontal-left", "Left frontal lobe", "Frontal", "Behind the forehead, on the left"),
+    FRONTAL_RIGHT("frontal-right", "Right frontal lobe", "Frontal", "Behind the forehead, on the right"),
+    PARIETAL_LEFT(
+        "parietal-left",
+        "Left parietal lobe",
+        "Parietal",
+        "Under the crown and upper back of the head, on the left",
+    ),
+    PARIETAL_RIGHT(
+        "parietal-right",
+        "Right parietal lobe",
+        "Parietal",
+        "Under the crown and upper back of the head, on the right",
+    ),
+    TEMPORAL_LEFT("temporal-left", "Left temporal lobe", "Temporal", "Above and around the left ear"),
+    TEMPORAL_RIGHT("temporal-right", "Right temporal lobe", "Temporal", "Above and around the right ear"),
+    OCCIPITAL_LEFT("occipital-left", "Left occipital lobe", "Occipital", "The back of the head, on the left"),
+    OCCIPITAL_RIGHT("occipital-right", "Right occipital lobe", "Occipital", "The back of the head, on the right"),
+    CEREBELLUM_LEFT(
+        "cerebellum-left",
+        "Left cerebellum",
+        "Cerebellum",
+        "Low at the back of the head, above the neck, on the left",
+    ),
+    CEREBELLUM_RIGHT(
+        "cerebellum-right",
+        "Right cerebellum",
+        "Cerebellum",
+        "Low at the back of the head, above the neck, on the right",
+    ),
+    BRAINSTEM("brainstem", "Brainstem", "Brainstem", "Deep at the base, where the head meets the neck"),
+    DEEP("deep", "Deep inside (centre)", "Deep", "Deep inside, in the middle of the head"),
+
+    FRONT("front", "Front (forehead)", "Front", "", legacy = true),
+    TOP("top", "Top (crown)", "Top", "", legacy = true),
+    BACK("back", "Back of head", "Back", "", legacy = true),
+    LEFT("left", "Left side", "Left", "", legacy = true),
+    RIGHT("right", "Right side", "Right", "", legacy = true),
+    BASE("base", "Base (where head meets neck)", "Base", "", legacy = true),
 }
 
 /** Common bodily reactions. The C# core has the same list with the same ids (PhysicalReactionCatalogue). */

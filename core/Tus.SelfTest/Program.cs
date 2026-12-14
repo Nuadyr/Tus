@@ -208,6 +208,26 @@ MoodEntry Mood(string date, string emotion, int level = 2) =>
     Check("clean keeps known ids once, in catalogue order", cleaned.SequenceEqual(["front", "top"]));
     Check("clean of null is empty", ChoiceList.Clean(null, BrainAreaCatalogue.All).Count == 0);
 
+    // the 3D brain: lobes by hemisphere, with the older broad areas still readable
+    var lobes = ChoiceList.Clean(["occipital-right", "FRONTAL-LEFT", "brainstem", "deep", "cerebellum-left", "top", "frontal-left"], BrainAreaCatalogue.All);
+    Check("lobe ids are kept once, in catalogue order, next to older broad areas",
+        lobes.SequenceEqual(["frontal-left", "occipital-right", "cerebellum-left", "brainstem", "deep", "top"]));
+    Check("every lobe and each half of the cerebellum has a left and a right",
+        new[] { "frontal", "parietal", "temporal", "occipital", "cerebellum" }.All(lobe =>
+            BrainAreaCatalogue.All.Any(c => c.Id == lobe + "-left") && BrainAreaCatalogue.All.Any(c => c.Id == lobe + "-right")));
+    Check("older broad areas are still in the catalogue",
+        new[] { "front", "top", "back", "left", "right", "base" }.All(id => BrainAreaCatalogue.All.Any(c => c.Id == id)));
+    Check("lobe labels read in catalogue order",
+        ChoiceList.Labels(["temporal-right", "frontal-left"], BrainAreaCatalogue.All, ChoiceList.CsvSeparator) == "Left frontal lobe; Right temporal lobe");
+    var fromCsv = ChoiceList.FromLabels("Right temporal lobe; Left frontal lobe; Front (forehead); somewhere odd", BrainAreaCatalogue.All, out var unknownAreas);
+    Check("csv labels of lobes and older areas read back into ids, unknown pieces are returned",
+        fromCsv.SequenceEqual(["frontal-left", "temporal-right", "front"]) && unknownAreas.SequenceEqual(["somewhere odd"]));
+    var lobeApi = new DiaryApi();
+    lobeApi.Open(NewDir());
+    Check("lobe choices are stored cleaned and in catalogue order",
+        lobeApi.UpsertJson("""{"id":40,"createdAt":9,"situation":"s","thoughts":"","beliefPct":50,"feelings":"","intensityPct":50,"response":"","brainAreas":["temporal-left","bogus","parietal-right"]}""")
+        && lobeApi.ListJson().Contains("\"brainAreas\":[\"parietal-right\",\"temporal-left\"]", StringComparison.Ordinal));
+
     var full = new DiaryEntry
     {
         Id = 21,
