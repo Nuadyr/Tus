@@ -178,6 +178,8 @@ fun BrainPicker(
     val camera = remember { BrainCamera() }
     val chosen = remember(selected) { BrainArea.entries.filter { it.id in selected } }
     val focused = camera.focus?.takeIf { it in chosen }
+    var variant by remember { mutableStateOf(BrainVariant.Typical) }
+    val mesh = remember(variant) { brainMeshFor(variant) }
 
     val pick by rememberUpdatedState<(BrainArea) -> Unit> { area ->
         if (area in chosen && focused == area) {
@@ -187,7 +189,7 @@ fun BrainPicker(
         } else {
             if (area !in chosen) onToggle(area.id, true)
             camera.focus = area
-            brainMesh.viewOf(area)?.let { camera.glideTo(it, FOCUS_ZOOM) }
+            mesh.viewOf(area)?.let { camera.glideTo(it, FOCUS_ZOOM) }
         }
     }
 
@@ -220,7 +222,12 @@ fun BrainPicker(
             color = scheme.onSurfaceVariant,
         )
 
-        BrainPanel(camera, chosen, focused) { pick(it) }
+        BrainPanel(mesh, camera, chosen, focused) { pick(it) }
+
+        BrainVariantChip(variant == BrainVariant.Adhd) {
+            variant = if (it) BrainVariant.Adhd else BrainVariant.Typical
+            camera.focus = null
+        }
 
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -262,13 +269,14 @@ fun BrainPicker(
 /** The drawing itself, with drag to turn, pinch to zoom and tap to choose. */
 @Composable
 private fun BrainPanel(
+    mesh: BrainMesh,
     camera: BrainCamera,
     chosen: List<BrainArea>,
     focused: BrainArea?,
     onPick: (BrainArea) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val renderer = remember { BrainRenderer(brainMesh) }
+    val renderer = remember(mesh) { BrainRenderer(mesh) }
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = Color.White)
     val labels = remember(measurer, labelStyle) { labelLayouts(measurer, labelStyle) }
@@ -395,6 +403,31 @@ private fun ViewChip(
             Modifier
                 .tusFocusRing(source, ChipShape, MaterialTheme.colorScheme.primary)
                 .semantics { contentDescription = preset.description },
+        interactionSource = source,
+    )
+}
+
+/** Which brain the model shows. More variants can be added here later. */
+private enum class BrainVariant { Typical, Adhd }
+
+/** The mesh for a variant. The ADHD variant uses the same mesh until it has a model of its own. */
+private fun brainMeshFor(variant: BrainVariant): BrainMesh =
+    when (variant) {
+        BrainVariant.Typical -> brainMesh
+        BrainVariant.Adhd -> brainMesh
+    }
+
+@Composable
+private fun BrainVariantChip(
+    adhd: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    FilterChip(
+        selected = adhd,
+        onClick = { onChange(!adhd) },
+        label = { Text(if (adhd) "✓ ADHD brain" else "ADHD brain") },
+        modifier = Modifier.tusFocusRing(source, ChipShape, MaterialTheme.colorScheme.primary),
         interactionSource = source,
     )
 }
